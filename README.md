@@ -1,6 +1,6 @@
 # RT Telemetry UI
 
-The MIT Rocket Team's native **Telemetry UI v1.2.0-beta.1** for macOS, Windows, and Linux x86-64. This repository contains the application, tests, runtime resources, hardware references, and build scripts. The app launches as `RT_Telemetry_UI.app` on macOS and `RT_Telemetry_UI.exe` on Windows. It uses your existing station settings.
+The MIT Rocket Team's native **Telemetry UI v1.2.0-beta.2** for macOS, Windows, and Linux x86-64. This repository contains the application, tests, runtime resources, hardware references, and build scripts. The app launches as `RT_Telemetry_UI.app` on macOS and `RT_Telemetry_UI.exe` on Windows. It uses your existing station settings.
 
 ## Station workspaces
 

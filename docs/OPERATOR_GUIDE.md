@@ -4,7 +4,7 @@ The startup wizard selects Base or Away 1–4, Telemetry or Video, Balius or Iri
 
 ## Updating Telemetry UI
 
-Install the first update-capable version from [GitHub Releases](https://github.com/MIT-Rocket-Team/RT_Telemetry_UI/releases). On Apple Silicon, copy `RT_Telemetry_UI.app` from the DMG to Applications. On Windows x64, extract the entire ZIP to a writable folder and launch `RT_Telemetry_UI.exe`.
+Install the first update-capable version from [GitHub Releases](https://github.com/MIT-Rocket-Team/RT_Telemetry_UI/releases). On Apple Silicon, drag `RT_Telemetry_UI.app` onto the Applications shortcut in the DMG. After copying finishes, double-click `Allow App.command` in the same window, then open the app from Applications. Only use the helper from a trusted release. It verifies the installed build and clears its extended attributes, including quarantine. If macOS blocks the command, review it in System Settings → Privacy & Security. In-app updates do not require this step. On Windows x64, extract the entire ZIP to a writable folder and launch `RT_Telemetry_UI.exe`.
 
 After station setup, the app checks for compatible releases and prereleases at startup and every six hours. **Help → Check for Updates…** runs a manual check. Choose **Download** to fetch and verify the package. When you are ready to close the current station session, choose **Install and restart**. You can close the update window and return to it from the status bar. Starting with `--no-network` skips automatic checks.
 

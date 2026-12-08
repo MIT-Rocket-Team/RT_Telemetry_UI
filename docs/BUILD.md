@@ -1,8 +1,10 @@
 # Build and distribution
 
-Run commands from the repository root. Telemetry UI version `1.2.0-beta.1` uses the `RT_Telemetry_UI` executable name and the existing macOS bundle identifier `edu.mit.rocketteam.gncmonitor.v0a`.
+Run commands from the repository root. Telemetry UI version `1.2.0-beta.2` uses the `RT_Telemetry_UI` executable name and the existing macOS bundle identifier `edu.mit.rocketteam.gncmonitor.v0a`.
 
-For GitHub prereleases, use the tag `v<version>` from the app's `__version__`, for example `v1.2.0-beta.1`. Publish both native files together as `Telemetry-UI-<tag>-macOS-arm64.dmg` and `Telemetry-UI-<tag>-Windows-x64.zip`. The updater matches these names and checks GitHub's asset digest and the embedded build manifest. Publish a new version for each update.
+For GitHub prereleases, use the tag `v<version>` from the app's `__version__`, for example `v1.2.0-beta.2`. For a cross-platform release, publish both native files together as `Telemetry-UI-<tag>-macOS-arm64.dmg` and `Telemetry-UI-<tag>-Windows-x64.zip`. The updater matches these names and checks GitHub's asset digest and the embedded build manifest. Publish a new version for each update. For a platform-specific packaging change, publish only that platform’s asset. Other platforms continue to use their last compatible release.
+
+The native Mac build uses `scripts/package_dmg.py` to create a Finder window with the app, an Applications symlink and `Allow App.command`. The command is generated from `packaging/allow-RT_Telemetry_UI.sh` and pinned to the finished app’s code directory hash. Rebuild the DMG after any signing change. In-app updates extract only the verified app and never execute the helper.
 
 ## Build prerequisites
 

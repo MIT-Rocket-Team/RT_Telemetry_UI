@@ -363,22 +363,8 @@ def package(target, engine="", release=""):
     label = process_architecture() if platform.system() == "Windows" else platform.machine()
     base = f"{APP_NAME}-{platform.system()}-{label}"
     if platform.system() == "Darwin":
-        dmg = dist / (base + ".dmg")
-        if dmg.exists():
-            dmg.unlink()
-        run(
-            "hdiutil",
-            "create",
-            "-volname",
-            "RT_Telemetry_UI",
-            "-srcfolder",
-            dist / (APP_NAME + ".app"),
-            "-ov",
-            "-format",
-            "UDZO",
-            dmg,
-        )
-        artifact = dmg
+        artifact = dist / (base + ".dmg")
+        run(sys.executable, ROOT / "scripts/package_dmg.py", dist / (APP_NAME + ".app"), artifact)
     elif platform.system() == "Linux":
         # Preserve executable permissions and PyInstaller's library symlinks.
         artifact = Path(shutil.make_archive(str(dist / base), "gztar", root_dir=dist, base_dir=APP_NAME))
