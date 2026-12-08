@@ -281,7 +281,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self._window_shutdown = False
         configure_fonts(QApplication.instance())
-        self.setWindowTitle("Rocket GNC Monitor")
+        self.setWindowTitle("RT Telemetry UI")
         self.resource_root = (
             Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2]
         )
@@ -429,7 +429,7 @@ class MainWindow(QMainWindow):
         daylight.setCheckable(True)
         daylight.toggled.connect(lambda enabled: self.guard(lambda: self.set_daylight(enabled)))
         view_menu.addAction(daylight)
-        help_menu = self.menuBar().addMenu("Help")
+        self.help_menu = help_menu = self.menuBar().addMenu("Help")
         for title, filename in [
             ("Operator guide", "OPERATOR_GUIDE.md"),
             ("Legacy feature parity and shortcuts", "LEGACY_PARITY.md"),
@@ -491,7 +491,7 @@ class MainWindow(QMainWindow):
         self.close_window_action.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
         self.close_window_action.triggered.connect(self.close_active_window)
         file_menu.addAction(self.close_window_action)
-        self.quit_action = QAction("Quit Rocket GNC Monitor", self)
+        self.quit_action = QAction("Quit RT Telemetry UI", self)
         self.quit_action.setMenuRole(QAction.MenuRole.QuitRole)
         self.quit_action.setShortcuts(QKeySequence.keyBindings(QKeySequence.StandardKey.Quit)
                                      or [QKeySequence("Ctrl+Q")])
@@ -574,7 +574,7 @@ class MainWindow(QMainWindow):
 
     def show_help(self, filename):
         dialog = QDialog(self)
-        dialog.setWindowTitle("Rocket GNC Monitor · Help")
+        dialog.setWindowTitle("RT Telemetry UI · Help")
         dialog.resize(850, 720)
         layout = QVBoxLayout(dialog)
         browser = QTextBrowser()
@@ -691,7 +691,7 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.add_event(str(exc))
             self.statusBar().showMessage(str(exc), 12000)
-            QMessageBox.warning(self, "Rocket GNC Monitor", str(exc))
+            QMessageBox.warning(self, "RT Telemetry UI", str(exc))
 
     def control_page(self):
         page = QWidget()
@@ -1730,7 +1730,7 @@ class MainWindow(QMainWindow):
             self.flight_file_status.setText(f"Opened {result.path.name} · {result.metadata['scope']}")
             self.statusBar().showMessage(f"Opened {result.path}")
             if not hasattr(self, "profile"):
-                self.setWindowTitle(f"Rocket GNC Monitor · {result.path.name}")
+                self.setWindowTitle(f"RT Telemetry UI · {result.path.name}")
             self.pages.setCurrentIndex(5 if c.reader else 4)
             self.refresh_plots(force=True)
         elif name == "flight_saved":
@@ -1740,7 +1740,7 @@ class MainWindow(QMainWindow):
             self.flight_file_status.setText(message)
             self.statusBar().showMessage(f"Saved {result['path']}")
             if not hasattr(self, "profile"):
-                self.setWindowTitle(f"Rocket GNC Monitor · {Path(result['path']).name}")
+                self.setWindowTitle(f"RT Telemetry UI · {Path(result['path']).name}")
         if name == "cameras":
             self.camera_devices = list(
                 dict.fromkeys((description, str(source)) for description, source in result)

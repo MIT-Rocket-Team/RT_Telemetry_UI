@@ -2,7 +2,6 @@ import asyncio
 import base64
 import hashlib
 import threading
-import time
 
 from aiohttp import web
 import pytest

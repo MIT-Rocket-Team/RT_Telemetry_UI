@@ -1,6 +1,7 @@
 """Operator controls for joining an explicit station-network mission."""
 import json
 import ipaddress
+import re
 from collections import Counter
 
 import ifaddr
@@ -11,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
     QMessageBox, QPushButton, QSpinBox, QTableWidget,
     QTabWidget, QTextEdit, QVBoxLayout, QWidget)
 
-from .network.missions import make_invite, read_invite
+from .network.missions import make_invite, mission_code, read_invite
 from .table_cells import set_cell
 
 
@@ -19,6 +20,8 @@ SOURCE_HELP = ("Select the telemetry feed for the rocket view, state, tables and
     "Network feeds do not require serial polling. Best connection checks once per second: "
     "Rocket packet freshness first (full quality at 60 ms or less), then LTU-XR round-trip time. "
     "Unavailable or stale feeds are not selected; manual choices stay fixed.")
+
+CODE_PATTERN = re.compile(r"[A-Za-z0-9]{8}")
 
 
 def refresh_source_selector(combo, bridge):
@@ -78,18 +81,19 @@ class StationNetworkDialog(QDialog):
         choice = QHBoxLayout()
         choice.addWidget(self.nearby, 1)
         choice.addWidget(self.join)
-        browse.addRow("Nearby missions", choice)
         self.invite = QLineEdit()
-        self.invite.setPlaceholderText("Paste an invite from Base")
+        self.invite.setPlaceholderText("Enter an 8-character code or paste an invite link")
         self.invite.setMaxLength(4096)
+        self.invite.setClearButtonEnabled(True)
         self.lookup = QPushButton("Find mission")
         self.lookup.clicked.connect(self.find_invite)
         self.invite.returnPressed.connect(self.find_invite)
-        self.invite.textEdited.connect(self.clear_invite)
+        self.invite.textChanged.connect(self.clear_invite)
         invite_row = QHBoxLayout()
         invite_row.addWidget(self.invite, 1)
         invite_row.addWidget(self.lookup)
-        browse.addRow("Mission invite", invite_row)
+        browse.addRow("Code or link", invite_row)
+        browse.addRow("Nearby missions", choice)
         self.invited = None
         self.message = QLabel()
         self.message.setTextFormat(Qt.TextFormat.PlainText)
@@ -98,10 +102,19 @@ class StationNetworkDialog(QDialog):
         main.addWidget(self.browse)
 
         active = QHBoxLayout()
-        self.copy = QPushButton("Copy invite")
+        self.code = QLabel()
+        self.code.setAccessibleName("Mission join code")
+        self.code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.code.setObjectName("metric")
+        self.copy_code = QPushButton("Copy code")
+        self.copy_code.clicked.connect(self.copy_mission_code)
+        self.copy = QPushButton("Copy link")
+        self.copy.setToolTip("Share the full invite with Base addresses for older versions or blocked discovery.")
         self.copy.clicked.connect(self.copy_invite)
         self.leave = QPushButton("Leave mission")
         self.leave.clicked.connect(self.leave_mission)
+        active.addWidget(self.code)
+        active.addWidget(self.copy_code)
         active.addWidget(self.copy)
         active.addWidget(self.leave)
         active.addStretch()
@@ -196,6 +209,10 @@ class StationNetworkDialog(QDialog):
         return list(dict.fromkeys(f"http://[{host}]:{runtime.port}" if ":" in host
                                   else f"http://{host}:{runtime.port}" for host in hosts))[:16]
 
+    def copy_mission_code(self):
+        QApplication.clipboard().setText(self.code.text())
+        self.copy_code.setText("Code copied")
+
     def copy_invite(self):
         addresses = self.local_addresses()
         if not addresses:
@@ -203,28 +220,56 @@ class StationNetworkDialog(QDialog):
             return
         runtime = self.bridge.runtime
         QApplication.clipboard().setText(make_invite(runtime.mission_id, runtime.node_id, addresses))
-        self.copy.setText("Invite copied")
+        self.copy.setText("Link copied")
 
     def clear_invite(self):
         self.invited = None
         self.message.clear()
-        self.refresh()
+        self.refresh_missions()
 
     def find_invite(self):
+        value = self.invite.text().strip()
+        if CODE_PATTERN.fullmatch(value):
+            self.invite.setText(value.upper())
+            self.refresh_missions()
+            return
         try:
-            mission, publisher, addresses = read_invite(self.invite.text())
+            mission, publisher, addresses = read_invite(value)
             self.invited = (mission, publisher)
             for address in addresses:
                 self.bridge.runtime.add_endpoint(address)
-        except ValueError as exc:
+        except ValueError:
             self.invited = None
-            self.message.setText(str(exc))
-        self.refresh()
+            self.message.setText("Enter eight letters or digits, or paste the full invite link from Base.")
+        self.refresh_missions()
+
+    def matching_missions(self, publications):
+        value = self.invite.text().strip()
+        if not value:
+            return publications
+        if self.invited:
+            matches = {key: peer for key, peer in publications.items() if key == self.invited}
+        elif CODE_PATTERN.fullmatch(value):
+            matches = {key: peer for key, peer in publications.items() if mission_code(*key) == value.upper()}
+            if len(matches) > 1:
+                self.message.setText("Multiple missions share this code. Paste the full invite link from Base.")
+                return {}
+        else:
+            return {}
+        if matches:
+            self.message.setText("Mission found. Select Join mission.")
+        elif self.invited:
+            self.message.setText("Looking for the invited Base. Check that it is publishing and reachable on this LAN.")
+        else:
+            self.message.setText("Looking for this code on the LAN. If discovery is blocked, paste the Base invite link.")
+        return matches
 
     def join_mission(self):
         key = self.nearby.currentData()
-        if key:
+        if key and tuple(key) in self.matching_missions(self.bridge.published_missions()):
             self.run_action(lambda: self.bridge.join_publication(tuple(key)))
+        else:
+            self.refresh_missions()
 
     def refresh_missions(self):
         bridge = self.bridge
@@ -239,11 +284,16 @@ class StationNetworkDialog(QDialog):
                                and recent.get("vehicle") == bridge.window.profile.vehicle)
         self.reopen.setText(f"Reopen {recent.get('title', '')}")
         self.browse.setVisible(live and not active)
-        self.copy.setVisible(owner)
-        self.copy.setEnabled(runtime.state == "LISTENING")
+        code = mission_code(runtime.mission_id, runtime.node_id) if owner else ""
+        if self.code.text() != code:
+            self.code.setText(code)
+            self.copy_code.setText("Copy code")
+            self.copy.setText("Copy link")
+        self.code.setVisible(owner)
+        for button in (self.copy_code, self.copy):
+            button.setVisible(owner)
+            button.setEnabled(runtime.state == "LISTENING")
         self.leave.setVisible(active)
-        if not active:
-            self.copy.setText("Copy invite")
         publications = bridge.published_missions()
         if active:
             if owner:
@@ -258,13 +308,13 @@ class StationNetworkDialog(QDialog):
             self.invite.clear()
             return
         self.membership.setText("Choose a mission" if live else "Switch to Live to join a Base mission")
-        candidates = {k: p for k, p in publications.items() if not self.invited or k == self.invited}
+        candidates = self.matching_missions(publications)
         titles = Counter(p["info"]["published_mission_title"] for p in candidates.values())
         options = []
         for key, peer in sorted(candidates.items(), key=lambda kv: (kv[1]["info"]["published_mission_title"], kv[0])):
             info = peer["info"]
             title = info["published_mission_title"]
-            suffix = f" · {key[0][:8]}" if titles[title] > 1 else ""
+            suffix = f" · {mission_code(*key)}" if titles[title] > 1 else ""
             again = " · Last joined" if recent.get("id") == key[0] and recent.get("publisher") == key[1] else ""
             options.append((f"{title} · {info['vehicle_mode'].title()} · Base {info['role']}{suffix}{again}", key))
         selected = self.nearby.currentData()
@@ -276,9 +326,6 @@ class StationNetworkDialog(QDialog):
                                              0 if len(options) == 1 else -1))
         self.nearby.setPlaceholderText("Looking for Base missions…" if not options else "Select a mission")
         self.join.setEnabled(bool(self.nearby.currentData()))
-        if self.invited:
-            self.message.setText("Invite found. Select Join mission." if candidates else
-                                 "Looking for the invited Base. Check that it is publishing and reachable on this LAN.")
 
     def apply(self):
         try:
@@ -340,7 +387,13 @@ class StationNetworkDialog(QDialog):
             ages = [p["sample_age_ms_lower_bound"] for p in peer.get("latest", []) if p.get("sample_age_ms_lower_bound") is not None]
             mode = identity.get("source_mode", "live").upper()
             phase = (peer.get("status") or {}).get("application", {}).get("state", "")
-            values = [f"{title} / {role} · {mode}", peer["state"] + (f" · {phase}" if mode == "SIMULATION" else ""), (identity.get("mission_id") or "unassigned")[:8],
+            mission = identity.get("mission_id")
+            mission_label = f"{mission[:8]}…" if mission else "—"
+            if identity.get("published_mission_title"):
+                mission_label = mission_code(mission, identity["node_id"])
+            elif mission and mission == bridge.runtime.mission_id and bridge.config.get("mission_publisher"):
+                mission_label = mission_code(mission, bridge.config["mission_publisher"])
+            values = [f"{title} / {role} · {mode}", peer["state"] + (f" · {phase}" if mode == "SIMULATION" else ""), mission_label,
                       f"{peer['rtt_ms']:.1f}" if peer.get("rtt_ms") is not None else "—",
                       f"{min(ages):.0f}" if ages else "—", peer.get("error") or peer["endpoint"]]
             for column, value in enumerate(values):

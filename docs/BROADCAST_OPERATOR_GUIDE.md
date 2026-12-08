@@ -4,7 +4,7 @@ The **Base Video** application composes the audience picture. OBS, on the same M
 
 ## Open the controls
 
-1. Launch **RocketGNCMonitor-v0a** from Applications. Choose **Base station → Video** and the intended vehicle.
+1. Launch **RT_Telemetry_UI** from Applications. Choose **Base station → Video** and the intended vehicle.
 2. Join the intended mission with **Network…**. Joining a simulation remains an explicit choice; its output is marked SIMULATION.
 3. Click **Broadcast…** in the Base Video toolbar. This creates one presentation owner and reuses the existing network and camera receivers.
 4. In **Produce**, choose a scene and main camera, enter the mission title/caption, then **Prepare Preview**. Start with the inset off.

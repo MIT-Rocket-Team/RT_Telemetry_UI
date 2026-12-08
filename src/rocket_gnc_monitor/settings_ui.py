@@ -26,7 +26,7 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.data_dir = Path(data_dir)
         self.apply_settings = apply_settings
-        self.setWindowTitle("Settings · Rocket GNC Monitor")
+        self.setWindowTitle("Settings · RT Telemetry UI")
         self.setMinimumWidth(650)
         self.resize(780, 600)
         layout = QVBoxLayout(self)

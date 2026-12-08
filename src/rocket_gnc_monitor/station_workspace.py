@@ -1490,6 +1490,8 @@ class StationWindow(InstrumentWindow):
             self.broadcast.close()
         if self.station_network is not None:
             self.station_network.close()
+        if hasattr(self, "away_connections"):
+            self.away_connections.shutdown()
         if self.wifi_panel is not None:
             self.wifi_panel.cleanup()
         if self.away_flight_dialog is not None:

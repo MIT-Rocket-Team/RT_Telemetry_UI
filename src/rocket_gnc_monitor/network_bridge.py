@@ -656,7 +656,10 @@ class StationNetworkBridge(QObject):
         panel.refresh()
         base_video = next((p for p in self.peers if (p.get("info") or {}).get("station") == "launch" and p["info"].get("role") == "video"), None)
         panel.status.setText(panel.status.text() + " · Base video: " + (base_video["state"] if base_video else "OFFLINE"))
-        panel.status.setToolTip("LTU-XR bar uses application round-trip time across the station link, not RF signal strength. Rocket age is an unsynchronized-clock lower bound. App heartbeat: stale at 3 s, offline at 10 s. GS colors use 250 ms / 1 s rocket age thresholds.")
+        panel.status.setToolTip(
+            "Station count and RTT come from the station apps. Connect LTU-XR radios with Radios… "
+            "for capacity, usage and GS signal color. Rocket age is a lower bound."
+        )
 
     def summary(self):
         mission = self.config["mission_id"]

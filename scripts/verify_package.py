@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-APP_NAME = "RocketGNCMonitor-v0a"
+APP_NAME = "RT_Telemetry_UI"
 STATION_CARDS = {
     "base": {
         "attitude", "telemetry", "gps", "servos", "cells", "commands",

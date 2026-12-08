@@ -1,6 +1,8 @@
 # Build and distribution
 
-Run commands from the repository root. Telemetry UI is version `1.1.0`. The application keeps the `RocketGNCMonitor-v0a` executable name and macOS bundle identifier `edu.mit.rocketteam.gncmonitor.v0a` so existing Dock shortcuts and preferences continue to work. Saved-file and network formats are unchanged.
+Run commands from the repository root. Telemetry UI version `1.2.0-beta.1` uses the `RT_Telemetry_UI` executable name and the existing macOS bundle identifier `edu.mit.rocketteam.gncmonitor.v0a`.
+
+For GitHub prereleases, use the tag `v<version>` from the app's `__version__`, for example `v1.2.0-beta.1`. Publish both native files together as `Telemetry-UI-<tag>-macOS-arm64.dmg` and `Telemetry-UI-<tag>-Windows-x64.zip`. The updater matches these names and checks GitHub's asset digest and the embedded build manifest. Publish a new version for each update.
 
 ## Build prerequisites
 
@@ -111,9 +113,9 @@ Outputs are ignored under `dist/`:
 
 | Platform | App and archive |
 | --- | --- |
-| Mac ARM64 | `RocketGNCMonitor-v0a.app`, `RocketGNCMonitor-v0a-Darwin-arm64.dmg` |
-| Mac Intel | `RocketGNCMonitor-v0a.app`, `RocketGNCMonitor-v0a-Darwin-x86_64.dmg` |
-| Windows x64 | `RocketGNCMonitor-v0a/`, `RocketGNCMonitor-v0a-Windows-x64.zip` |
+| Mac ARM64 | `RT_Telemetry_UI.app`, `RT_Telemetry_UI-Darwin-arm64.dmg` |
+| Mac Intel | `RT_Telemetry_UI.app`, `RT_Telemetry_UI-Darwin-x86_64.dmg` |
+| Windows x64 | `RT_Telemetry_UI/`, `RT_Telemetry_UI-Windows-x64.zip` |
 
 Archive outputs have `.sha256` sidecars. Copy the complete Windows directory, including `_internal`, rather than its executable alone. The packages embed Qt/Python, the native MGRS converter, Lucida Grande, FFmpeg, Java and the team engine. Device drivers and OS camera permission remain machine-specific. See [macOS universal packaging](MAC_UNIVERSAL.md) for combining separately verified native Mac payloads.
 
@@ -123,12 +125,12 @@ Run `make test` and `make lint`, then verify the actual distributable after relo
 
 ```sh
 .venv/bin/python scripts/verify_package.py \
-  --package "/path with spaces/RocketGNCMonitor-v0a.app" \
+  --package "/path with spaces/RT_Telemetry_UI.app" \
   --model tests/fixtures/test_launch.ork \
   --output build/package-verification
 ```
 
-On Windows replace the interpreter with `.venv\Scripts\python.exe` and `--package` with the extracted `RocketGNCMonitor-v0a` directory. Use native desktop Qt for Windows verification; do not set `QT_QPA_PLATFORM=offscreen`. On Mac, offscreen Qt is useful for isolated unit tests but does not replace native visual/package checks.
+On Windows replace the interpreter with `.venv\Scripts\python.exe` and `--package` with the extracted `RT_Telemetry_UI` directory. Use native desktop Qt for Windows verification; do not set `QT_QPA_PLATFORM=offscreen`. On Mac, offscreen Qt is useful for isolated unit tests but does not replace native visual/package checks.
 
 The verifier checks the startup wizard, station roles, camera inventories, locked LIVE startup, recorded-file replay, portable flights, URRG, virtual pointing, simulation and 3D events. Its reports/logs/screenshots go to the selected output directory. No serial hardware opens. Synthetic video does not establish real USB receiver compatibility; physical board/camera/network acceptance is separate.
 

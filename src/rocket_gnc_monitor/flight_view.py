@@ -264,7 +264,7 @@ class Flight3DDialog(QDialog):
     def __init__(self, controller, parent=None):
         super().__init__(parent)
         self.controller = controller
-        self.setWindowTitle("3D flight · Rocket GNC Monitor")
+        self.setWindowTitle("3D flight · RT Telemetry UI")
         self.resize(1120, 820)
         self.setMinimumSize(820, 620)
         root = QVBoxLayout(self)

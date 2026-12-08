@@ -2,12 +2,18 @@
 
 The startup wizard selects Base or Away 1–4, Telemetry or Video, Balius or Iris, and launch site. Main Base Telemetry shows its instruments in one window without tabs; the optional secondary `launch-v2` layout retains tabs. Away Telemetry is a reduced single-window layout. Video has its own workspace. Remembering setup is optional and off by default. See [station modes](V0A_STATION_MODES.md) for receiver routing, URRG presets and Iris-only APRS.
 
+## Updating Telemetry UI
+
+Install the first update-capable version from [GitHub Releases](https://github.com/MIT-Rocket-Team/RT_Telemetry_UI/releases). On Apple Silicon, copy `RT_Telemetry_UI.app` from the DMG to Applications. On Windows x64, extract the entire ZIP to a writable folder and launch `RT_Telemetry_UI.exe`.
+
+After station setup, the app checks for compatible releases and prereleases at startup and every six hours. **Help → Check for Updates…** runs a manual check. Choose **Download** to fetch and verify the package. When you are ready to close the current station session, choose **Install and restart**. You can close the update window and return to it from the status bar. Starting with `--no-network` skips automatic checks.
+
 ## Test two station computers
 
 1. Put both computers on the same station LAN. Start one as **Base Station / Telemetry** and the other as **Away Station 1 / Telemetry**, selecting the same vehicle.
 2. On one Base computer, open **Missions**, enter a title such as *Balius Ground Test*, and choose **Create mission**. Either Base role can publish. If both Base roles are in use, create the mission once and join it from the other computer.
-3. On each Away computer, open **Missions**, choose the title under **Nearby missions**, and click **Join mission**. The window shows **Connected to Base** after the connection synchronizes. Only the publishing Base offers that live mission. Two missions with the same title have distinct IDs.
-4. If discovery is blocked, choose **Copy invite** on the publishing Base. Paste it into **Mission invite** at Away, click **Find mission**, then **Join mission**. The computers still need a reachable LAN route and the app's firewall permission. **Network details** shows listener and peer diagnostics. After a restart, the publisher can explicitly reopen its last mission and other stations can select it again. **Leave mission** on Base stops its publication.
+3. Share the eight-character code shown on Base with **Copy code**. On each Away computer, open **Missions**, enter the code under **Code or link**, confirm the mission title and choose **Join mission**. You can also select a title directly under **Nearby missions**. The window shows **Connected to Base** when synchronized. Reopening the same mission on the publishing Base keeps its code.
+4. Codes match missions found through LAN discovery or a manual Base address in **Network details**. For older apps or when discovery is blocked, choose **Copy link** on Base. Paste the full link under **Code or link** (called **Mission invite** in older versions), click **Find mission**, then **Join mission**. The link includes candidate LAN addresses. Both computers need a reachable route and firewall permission. **Leave mission** on Base stops publication.
 5. At Away, connect the telemetry board and start polling. At Base, the GS1 tile shows network round-trip time and remote sample age. Use **Telemetry source** on the main window (also available in **Missions → Network details**) to select **GS1 · LIVE · READ ONLY** or **Best connection**. The selected feed drives the rocket view, state badge, plots and instrument tables; Base does not need serial polling to display it. Switch back to **Local telemetry board** for local commands. Remote samples never enable local hardware commands or pointer tracking.
 6. For video testing, start the applications in their **Video** roles, join the same mission, and select USB cameras at Away. Base receives thumbnails automatically. Double-click a thumbnail to request main quality for its matching channel; the previous large view remains until the replacement decodes. Base's local digital camera remains independently selectable.
 
@@ -16,13 +22,13 @@ The same two computers can test telemetry and video sequentially. Running two ro
 Command-line example for a shared mission (replace the sample UUID and LAN addresses):
 
 ```sh
-RocketGNCMonitor-v0a --site base --role telemetry --vehicle balius --skip-setup \
+RT_Telemetry_UI --site base --role telemetry --vehicle balius --skip-setup \
   --mission-id 33333333-3333-4333-8333-333333333333 --peer http://192.168.1.12:8766
-RocketGNCMonitor-v0a --site away1 --role telemetry --vehicle balius --skip-setup \
+RT_Telemetry_UI --site away1 --role telemetry --vehicle balius --skip-setup \
   --mission-id 33333333-3333-4333-8333-333333333333 --peer http://192.168.1.11:8766
 ```
 
-On Mac the executable is inside `RocketGNCMonitor-v0a.app/Contents/MacOS/`; on Windows use `RocketGNCMonitor-v0a.exe`. `--no-discovery` uses manual peers only; `--no-network` starts without the service. Network discovery does not open serial ports or cameras.
+On Mac the executable is inside `RT_Telemetry_UI.app/Contents/MacOS/`; on Windows use `RT_Telemetry_UI.exe`. `--no-discovery` uses manual peers only; `--no-network` starts without the service. Network discovery does not open serial ports or cameras.
 
 ## Assign devices and send station locations
 

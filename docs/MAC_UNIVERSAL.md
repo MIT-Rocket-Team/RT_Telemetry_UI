@@ -12,16 +12,16 @@ On macOS with Xcode command-line tools installed:
 
 ```sh
 make package-macos-universal \
-  MAC_ARM64_APP="/path/to/arm64/RocketGNCMonitor-v0a.app" \
-  MAC_X86_64_APP="/path/to/x86_64/RocketGNCMonitor-v0a.app"
+  MAC_ARM64_APP="/path/to/arm64/RT_Telemetry_UI.app" \
+  MAC_X86_64_APP="/path/to/x86_64/RT_Telemetry_UI.app"
 ```
 
 Alternatively:
 
 ```sh
 .venv/bin/python scripts/package_macos_universal.py \
-  --arm64-app "/path/to/arm64/RocketGNCMonitor-v0a.app" \
-  --x86_64-app "/path/to/x86_64/RocketGNCMonitor-v0a.app" \
+  --arm64-app "/path/to/arm64/RT_Telemetry_UI.app" \
+  --x86_64-app "/path/to/x86_64/RT_Telemetry_UI.app" \
   --output-dir dist
 ```
 
@@ -29,9 +29,9 @@ The builder verifies signatures, native dependency architectures, matching appli
 
 Outputs:
 
-- `dist/RocketGNCMonitor-v0a-universal.app`
-- `dist/RocketGNCMonitor-v0a-macOS-universal.dmg`
-- `dist/RocketGNCMonitor-v0a-macOS-universal.zip`, containing the DMG
+- `dist/RT_Telemetry_UI-universal.app`
+- `dist/RT_Telemetry_UI-macOS-universal.dmg`
+- `dist/RT_Telemetry_UI-macOS-universal.zip`, containing the DMG
 - SHA-256 checksum files for both archives
 
 An existing universal app is replaced only if its bundle ID and universal build manifest identify it as a previous output of this builder. Native input bundles and other files in the output directory are preserved. `UNIVERSAL_OUTPUT=/path` overrides the Makefile destination.
@@ -45,7 +45,7 @@ The outer app and both payloads retain the same application identity and camera 
 Before publishing, run the packaged station, recording, replay, virtual pointer, 3D, and OpenRocket checks on each native payload. Also test the outer launcher with both architecture selections and launch it from Finder after relocating it. Camera access should be checked with real USB cameras; synthetic test-pattern video does not verify macOS camera permissions. Intel execution through Rosetta validates the Intel payload on Apple Silicon but is not a substitute for an Intel hardware smoke test.
 
 ```sh
-arch -arm64 dist/RocketGNCMonitor-v0a-universal.app/Contents/MacOS/RocketGNCMonitor-v0a --help
-arch -x86_64 dist/RocketGNCMonitor-v0a-universal.app/Contents/MacOS/RocketGNCMonitor-v0a --help
-codesign --verify --deep --strict dist/RocketGNCMonitor-v0a-universal.app
+arch -arm64 dist/RT_Telemetry_UI-universal.app/Contents/MacOS/RT_Telemetry_UI --help
+arch -x86_64 dist/RT_Telemetry_UI-universal.app/Contents/MacOS/RT_Telemetry_UI --help
+codesign --verify --deep --strict dist/RT_Telemetry_UI-universal.app
 ```

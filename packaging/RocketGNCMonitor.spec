@@ -5,7 +5,7 @@ import mgrs.core
 from PyInstaller.utils.hooks import collect_data_files, copy_metadata, collect_submodules
 
 root = Path(SPECPATH).parent
-app_name = "RocketGNCMonitor-v0a"
+app_name = "RT_Telemetry_UI"
 datas = collect_data_files("imageio_ffmpeg")
 datas += [(str(root / "docs"), "docs"), (str(root / "resources"), "resources")]
 native_media = []
@@ -42,8 +42,8 @@ exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=app_name,
 collection = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name=app_name)
 if sys.platform == "darwin":
     app = BUNDLE(collection, name=app_name + ".app", icon=str(root / "build" / "icon.icns"), bundle_identifier="edu.mit.rocketteam.gncmonitor.v0a",
-        info_plist={"CFBundleShortVersionString": "1.1.0", "CFBundleVersion": "10100",
-            "CFBundleDisplayName": "Rocket GNC Monitor v0a",
+        info_plist={"CFBundleShortVersionString": "1.2.0", "CFBundleVersion": "10200.1",
+            "CFBundleDisplayName": "RT_Telemetry_UI",
             "NSHighResolutionCapable": True,
             "NSCameraUsageDescription": "Display and record the connected rocket video receiver.",
             "NSLocalNetworkUsageDescription": "Discover team ground stations and receive telemetry and video on the local launch network.",

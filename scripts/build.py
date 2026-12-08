@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import runpy
 import tempfile
 import shutil
 import subprocess
@@ -22,8 +23,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT / "vendor"
-APP_NAME = "RocketGNCMonitor-v0a"
-VERSION = "1.1.0"
+APP_NAME = "RT_Telemetry_UI"
+VERSION = runpy.run_path(str(ROOT / "src/rocket_gnc_monitor/__init__.py"))["__version__"]
 
 
 def process_architecture():
@@ -369,7 +370,7 @@ def package(target, engine="", release=""):
             "hdiutil",
             "create",
             "-volname",
-            "Rocket GNC Monitor v0a",
+            "RT_Telemetry_UI",
             "-srcfolder",
             dist / (APP_NAME + ".app"),
             "-ov",
@@ -397,7 +398,7 @@ def main():
     parser.add_argument("--platform", default="")
     args = parser.parse_args()
     if args.command == "help":
-        print("Rocket GNC Monitor v0a: make setup | run | away | video | test | lint | runtime")
+        print("RT_Telemetry_UI: make setup | run | away | video | test | lint | runtime")
         print("make run (setup wizard) | make away (telemetry/pointer) | make video VEHICLE=iris (Iris receiver routing)")
         print("make bridge OPENROCKET_JAR=/path/to/OpenRocket-MIT.jar")
         print("make package-macos OPENROCKET_DOWNLOAD=latest (or v6.2) | OPENROCKET_JAR=/path/to/engine.jar")

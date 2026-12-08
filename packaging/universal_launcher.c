@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
     }
     *separator = '\0';
     const char *relative = "/../Helpers/RocketGNCMonitor-" PAYLOAD_ARCH
-        ".app/Contents/MacOS/RocketGNCMonitor-v0a";
+        ".app/Contents/MacOS/RT_Telemetry_UI";
     size_t length = strlen(executable) + strlen(relative) + 1;
     char *payload = malloc(length);
     if (payload == NULL) {

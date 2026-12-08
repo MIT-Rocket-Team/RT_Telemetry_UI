@@ -1,7 +1,16 @@
-"""Mission invitations identify the publishing Base and carry candidate LAN addresses."""
+"""Codes identify a Base publication on the LAN. Links also carry candidate addresses."""
+import base64
+import hashlib
 from urllib.parse import parse_qs, urlencode, urlsplit
+from uuid import UUID
 
 from .protocol import endpoint, require, uuid_text
+
+
+def mission_code(mission, publisher):
+    """Eight stable Base32 characters for the full mission/publisher identity."""
+    identity = UUID(mission).bytes + UUID(publisher).bytes
+    return base64.b32encode(hashlib.sha256(identity).digest()[:5]).decode("ascii")
 
 
 def make_invite(mission, publisher, addresses):

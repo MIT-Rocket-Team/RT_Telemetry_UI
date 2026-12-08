@@ -81,8 +81,8 @@ def main():
         mount = relocated / "disk"
         run("mount-image", "hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, archive)
         try:
-            package = relocated / "RocketGNCMonitor-v0a.app"
-            run("relocate", "ditto", mount / "RocketGNCMonitor-v0a.app", package)
+            package = relocated / "RT_Telemetry_UI.app"
+            run("relocate", "ditto", mount / "RT_Telemetry_UI.app", package)
         finally:
             run("unmount-image", "hdiutil", "detach", mount)
         run("signature", "codesign", "--verify", "--deep", "--strict", package)
@@ -96,7 +96,7 @@ def main():
                     if not (relocated / entry.filename).resolve().is_relative_to(relocated.resolve()):
                         raise RuntimeError("Archive path escapes destination")
                 bundle.extractall(relocated)
-        package = relocated / "RocketGNCMonitor-v0a"
+        package = relocated / "RT_Telemetry_UI"
     verification = ROOT / "build/package-verification"
     run("verify-package", python, "scripts/verify_package.py", "--package", package,
         "--model", ROOT / "tests/fixtures/test_launch.ork", "--output", verification)

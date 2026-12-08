@@ -39,7 +39,7 @@ Video does not appear in either telemetry workspace. The video operator does not
 .venv/bin/python -m rocket_gnc_monitor --station launch-v2 --vehicle balius --launch-site urrg --skip-setup
 
 # Packaged Mac app:
-dist/RocketGNCMonitor-v0a.app/Contents/MacOS/RocketGNCMonitor-v0a --site away3 --role video --vehicle iris --launch-site urrg --skip-setup
+dist/RT_Telemetry_UI.app/Contents/MacOS/RT_Telemetry_UI --site away3 --role video --vehicle iris --launch-site urrg --skip-setup
 ```
 
 `--site` accepts `launch`, `away1`, `away2`, `away3`, `away4`; `--role` accepts `telemetry`, `video`; `--vehicle` accepts `balius`, `iris`; `--launch-site` accepts `urrg`, `custom`. The previous `base` argument remains an alias for `launch`, including with the legacy `--station` flag. These flags override the corresponding defaults or explicitly remembered choices. Omit `--skip-setup` to review them in the wizard; include it to start directly with the resolved profile. Adjust the executable path if the Mac app has been installed elsewhere, keeping it inside its complete `.app` bundle.
@@ -85,13 +85,13 @@ At Away stations, the antenna controls show current/commanded angles, articulate
 
 ## Away Station Connections
 
-Each tile has two vertical bars: **LTU-XR** on the left and **Rocket** on the right. They show bounded inverse ping and inverse sample age respectively. The numerical readings show round-trip ping or receiver sample age in milliseconds, followed by its reciprocal in ms⁻¹. These are relative health scores, not RF signal strength or packet-delivery percentages. Missing measurements leave bars empty; a measured zero has an unbounded reciprocal and a capped full-height bar.
+At **Base → Away Station Connections → Radios…**, enter one LTU-XR management IPv4 address, username and password per GS and click **Connect**. Use one endpoint of each point-to-point bridge. Credentials stay in memory for the connection. Closing the dialog keeps polling active. **Disconnect** stops that radio and clears its readings. The dashboard polls each configured radio every two seconds, using the LTU v1.5.7 HTTPS login session. It trusts the radio’s self-signed certificate on first connection for that session.
 
-The GS title is gray without a current LTU-XR connection report. With a current link, it is green for rocket sample age below 250 ms, orange from 250 ms up to but excluding 1,000 ms, and red at 1,000 ms or older, or when no rocket sample is available. Rocket bars use the same colors; a measured online LTU-XR bar is green. Exactly 250 ms is orange and exactly 1,000 ms is red.
+The **LTU-XR** bar shows combined capacity in green against the radio’s reported ideal capacity. Orange fills the used portion from the bottom up, counting transmit and receive traffic once. Hover over the tile for the rates and scale. If ideal capacity is unavailable the current capacity fills the bar. Positive traffic gets at least one pixel when space permits.
 
-The initial bar scales are `ping_quality = 10 / max(ping_ms, 10)` and `rocket_quality = 60 / max(sample_age_ms, 60)`. GS3's 4,939 recorded receptions have a median interval of 59.522 ms and a 95th-percentile interval of 67.739 ms, motivating the rounded 60 ms rocket reference. The data measures receive cadence, not absolute sample latency. Thus 60 ms or fresher gives a full rocket bar, 120 ms gives half height, and 1 s gives 6%. The 10 ms ping reference is provisional; GS3 contains no LTU-XR ping measurements.
+Each **GS** title uses the polled endpoint’s received signal in dBm, also printed under application RTT. Green starts at −65 dBm, orange spans −75 to below −65 dBm, and red indicates a weaker signal. Missing signal is gray. A lost association, failed poll or six seconds without fresh data clears the radio display. App status and RTT come from station heartbeats, so the radio can show a link while the station app is offline.
 
-The connection protocol remains pending. Startup shows all stations gray with empty bars, and the UI performs no background pings. The future GUI-thread adapter can call `window.away_connections.observe_link("away1", online=True, ping_ms=...)` and `observe_rocket("away1", sample_age_ms=...)`, independently for away1–away4. Link reports expire after a configurable 3 s freshness bound. Rocket age continues increasing locally between reports; link heartbeats never reset it. The age supplied by the future adapter must refer to the latest rocket sample received at that away station, accounting for report transport delay as available. It must not substitute a flight-time counter or the Base station's local telemetry age. Scale references and the link timeout are constructor settings on `AwayConnectionHealth`, pending integration of the actual transport.
+The **Rocket** bar tracks sample age with full height through 60 ms, half at 120 ms and 6% at one second. It is green below 250 ms, orange below one second and red from one second onward. The receiver’s reported age advances locally between observations. Only station app observations affect telemetry source selection.
 
 ## Compact 3D rocket pose
 
@@ -245,6 +245,6 @@ The wall starts no network workers. It does not subscribe to the existing teleme
 
 ## Deployment alongside v0
 
-The Mac application is `RocketGNCMonitor-v0a.app`, bundle identifier `edu.mit.rocketteam.gncmonitor.v0a`, version `0.1.1`. It can coexist with the original v0 application and keeps separate preferences. The Windows executable/package has the same `-v0a` suffix. Keep the full app/package together; do not extract and move only its executable.
+The Mac application is `RT_Telemetry_UI.app` with bundle identifier `edu.mit.rocketteam.gncmonitor.v0a`. On Windows extract the full ZIP and launch `RT_Telemetry_UI.exe` beside its `_internal` folder.
 
 Packages target macOS 14 or newer (Apple Silicon and Intel in the universal distribution) and Windows x64. Intel execution is checked through Rosetta on Apple Silicon; the Windows build is checked in the supplied Windows 11 ARM VM using x64 emulation. These checks do not establish physical Intel/Windows hardware or receiver compatibility. The operator controls and original keyboard shortcuts should be checked with the connected equipment before field use. See the [build guide](BUILD.md) and [universal build guide](MAC_UNIVERSAL.md) for platform checks and limitations.

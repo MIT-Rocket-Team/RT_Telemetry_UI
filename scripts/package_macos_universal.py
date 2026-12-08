@@ -20,7 +20,7 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-APP_NAME = "RocketGNCMonitor-v0a"
+APP_NAME = "RT_Telemetry_UI"
 BUNDLE_ID = "edu.mit.rocketteam.gncmonitor.v0a"
 OUTER_NAME = APP_NAME + "-universal.app"
 ARTIFACT_NAME = APP_NAME + "-macOS-universal"

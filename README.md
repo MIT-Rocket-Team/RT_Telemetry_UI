@@ -1,6 +1,6 @@
 # RT Telemetry UI
 
-The MIT Rocket Team's native **Telemetry UI v1.1.0** for macOS, Windows, and Linux x86-64. This repository contains the application, tests, runtime resources, hardware references, and build scripts. The `RocketGNCMonitor-v0a` executable name, saved-file formats, and preferences identity remain compatible with earlier releases.
+The MIT Rocket Team's native **Telemetry UI v1.2.0-beta.1** for macOS, Windows, and Linux x86-64. This repository contains the application, tests, runtime resources, hardware references, and build scripts. The app launches as `RT_Telemetry_UI.app` on macOS and `RT_Telemetry_UI.exe` on Windows. It uses your existing station settings.
 
 ## Station workspaces
 
@@ -33,7 +33,9 @@ Simulation and recorded-flight workflows remain available in **Launch v2** and o
 
 **Current telemetry roll/pitch/yaw fields are cumulative body-gyro integrals, not Euler attitude.** The compact rocket pane preserves these numeric readouts and shows a muted neutral model labelled **ORIENTATION UNAVAILABLE**. It rotates only when an adapter provides an explicitly validated orientation, or when the operator selects an OpenRocket reference. Current telemetry also lacks confirmed motor-burning/parachute-deployment fields; those remain unknown. The compact view has an upright azimuth slider only. Antenna and full-trajectory views retain orbit/zoom. Away telemetry gives the rocket pane and vertical-profile plot equal height.
 
-The four-station telemetry/video/control transport, LTU metrics, analog receiver tuning and sensor fusion are not implemented. The existing LAN connection exchanges one peer's read-only snapshots and never feeds remote data into hardware control. APRS reception is available for Iris only and uses externally configured Dire Wolf KISS TCP. See the station guide for precise supported and unavailable behavior.
+Base shows LTU-XR capacity, usage and received signal under **Away Station Connections → Radios…**. Connect one management address per bridge. See the [station guide](docs/V0A_STATION_MODES.md#away-station-connections) for bar scales and signal colors.
+
+The four-station telemetry/video/control transport, analog receiver tuning and sensor fusion are not implemented. The existing LAN connection exchanges one peer's read-only snapshots and never feeds remote data into hardware control. APRS reception is available for Iris only and uses externally configured Dire Wolf KISS TCP. See the station guide for precise supported and unavailable behavior.
 
 ## Run from source
 
@@ -94,7 +96,7 @@ make -f Makefile.windows all OPENROCKET_DOWNLOAD=v6.2
 
 Use `OPENROCKET_JAR=/path/to/OpenRocket-MIT-v6.2.jar` for a local engine or `OPENROCKET_DOWNLOAD=latest` to resolve the latest stable team release. Pin a tested release for repeatable builds. macOS packages require macOS 14 or later; native ARM64 and Intel payloads can be combined into the universal distribution. Windows packaging targets x64. Linux packages target x86-64 and are qualified on Ubuntu 24.04. Keep the entire extracted Windows or Linux folder together.
 
-For Linux, run `python scripts/build.py setup`, then use `.venv/bin/python` to run `scripts/build_mission_srt.py`, `scripts/build.py runtime`, `scripts/build.py bridge --download v6.2`, and `scripts/build.py package --platform Linux`. This produces a portable `.tar.gz` with executable permissions and library symlinks preserved. Launch the extracted `RocketGNCMonitor-v0a/RocketGNCMonitor-v0a` executable in a desktop session. Linux still needs the operating system's graphics/font libraries; the release workflow lists the Ubuntu packages used for verification.
+For Linux, run `python scripts/build.py setup`, then use `.venv/bin/python` to run `scripts/build_mission_srt.py`, `scripts/build.py runtime`, `scripts/build.py bridge --download v6.2`, and `scripts/build.py package --platform Linux`. This produces a portable `.tar.gz` with executable permissions and library symlinks preserved. Launch the extracted `RT_Telemetry_UI/RT_Telemetry_UI` executable in a desktop session. Linux still needs the operating system's graphics/font libraries; the release workflow lists the Ubuntu packages used for verification.
 
 Generated environments, downloaded vendor runtimes, package outputs and verification captures are ignored. They are rebuilt locally instead of being committed. Historical planning documents, old validation screenshots and the superseded v0 LaTeX report remain in the original repository.
 

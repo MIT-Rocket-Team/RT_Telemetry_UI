@@ -62,7 +62,7 @@ def station_board_report(window):
 
 def argument_parser():
     parser = argparse.ArgumentParser(
-        description="Rocket GNC Monitor",
+        description="RT Telemetry UI",
         epilog=("Station, role, vehicle and launch-site options preselect the startup wizard. "
                 "Add --skip-setup to open directly. For example:\n"
                 "  %(prog)s --site away3 --role telemetry --vehicle iris --launch-site urrg --skip-setup"),
@@ -199,11 +199,15 @@ def main():
     from PySide6.QtCore import QStandardPaths, QTimer
     from PySide6.QtWidgets import QApplication
     from PySide6.QtGui import QFontInfo, QFontDatabase
+    from . import __version__
     from .fonts import configure_fonts
 
     app = QApplication(sys.argv[:1])
     font_id = configure_fonts(app)
+    # QStandardPaths uses the original application name for existing profiles and recordings.
     app.setApplicationName("RocketGNCMonitor-v0a")
+    app.setApplicationDisplayName("RT_Telemetry_UI")
+    app.setApplicationVersion(__version__)
     app.setOrganizationName("MITRocketTeam")
     data = args.data_dir or Path(
         QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
@@ -296,6 +300,13 @@ def main():
 
         profile_fields["startup_mission"] = asdict(window.controller.mission)
     window.show()
+    if not smoke and getattr(sys, "frozen", False):
+        from .updates import platform_asset
+        if platform_asset():
+            from .update_ui import UpdateDialog
+            window.updater = UpdateDialog(window)
+            if not args.no_network:
+                window.updater.start()
     if args.broadcast_smoke:
         if profile.station != 'base' or profile.role != 'video':
             window.close()

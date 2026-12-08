@@ -27,7 +27,7 @@ class StartupWizard(QWizard):
     def __init__(self, profile=None, parent=None, *, remember_choices=False):
         super().__init__(parent)
         profile = profile or StationProfile()
-        self.setWindowTitle("Station setup · Rocket GNC Monitor")
+        self.setWindowTitle("Station setup · RT Telemetry UI")
         self.setWizardStyle(QWizard.WizardStyle.ModernStyle)
         self.setOption(QWizard.WizardOption.NoBackButtonOnStartPage)
         self.setOption(QWizard.WizardOption.NoCancelButton, False)
