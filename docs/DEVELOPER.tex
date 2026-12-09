@@ -1,0 +1,589 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=0.78in,headheight=14pt]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,longtable,array}
+\usepackage{enumitem}
+\usepackage{xcolor,tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,shapes.geometric}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{xurl}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue!45!black,urlcolor=blue!45!black,
+ pdftitle={RT Telemetry UI - Developer reference},
+ pdfauthor={MIT Rocket Team},bookmarksnumbered=true}
+\definecolor{ink}{HTML}{17334A}
+\definecolor{accent}{HTML}{007B91}
+\definecolor{pale}{HTML}{EEF5F9}
+\definecolor{muted}{HTML}{526779}
+\definecolor{warm}{HTML}{FFF6DD}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\sffamily\color{muted}MIT ROCKET TEAM / TELEMETRY UI}
+\fancyhead[R]{\small\sffamily\color{muted}Developer reference}
+\fancyfoot[L]{\small\sffamily Developer reference  /  1.2.0-beta.3}
+\fancyfoot[R]{\small\sffamily\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{2em}
+\setlist{nosep,leftmargin=1.4em,topsep=4pt}
+\renewcommand{\arraystretch}{1.18}
+\captionsetup{hypcap=false,font=small,labelfont={bf,color=ink},skip=8pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\nolinkurl{#1}}
+\newcommand{\class}[1]{\nolinkurl{#1}}
+\newcommand{\us}{\ensuremath{\,\mu\mathrm{s}}}
+\newcommand{\ms}{\ensuremath{\,\mathrm{ms}}}
+\newcommand{\api}[2]{\href{javadoc/#1.html}{\texttt{#2}}}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,
+ keepspaces=true,frame=single,rulecolor=\color{accent!35},backgroundcolor=\color{pale},
+ xleftmargin=6pt,xrightmargin=6pt,aboveskip=8pt,belowskip=8pt,showstringspaces=false}
+\tikzset{
+ box/.style={draw=ink!75,fill=pale,rounded corners=2pt,align=left,
+ inner sep=6pt,font=\fontsize{8}{10}\selectfont,minimum height=0.85cm},
+ group/.style={draw=accent!45,dashed,rounded corners=3pt,inner sep=8pt},
+ use/.style={-{Latex[length=5pt]},draw=ink!80,line width=0.55pt},
+ inherit/.style={-{Triangle[open,length=7pt,width=6pt]},draw=ink!80,line width=0.6pt},
+ own/.style={{Diamond[fill=ink,length=6pt,width=4pt]}-,draw=ink!80,line width=0.6pt},
+ flowlabel/.style={font=\fontsize{7.5}{9}\selectfont,fill=white,inner sep=2pt,align=center},
+ note/.style={draw=accent!30,fill=warm,rounded corners=2pt,align=left,inner sep=6pt,
+ font=\fontsize{8}{10}\selectfont},
+ lifeline/.style={draw=muted!65,densely dashed},
+ participant/.style={box,align=center,minimum height=1cm,font=\fontsize{8}{10}\selectfont}
+}
+\newcommand{\topic}[1]{\clearpage\section{#1}}
+\newcommand{\subtopic}[1]{\par\medskip{\large\bfseries\color{ink}#1\par}\nobreak}
+\newcommand{\source}[1]{\par\vfill{\small\color{muted}\textsf{Implementation}\quad #1\par}}
+\newcommand{\fig}[2]{\par\medskip\begin{minipage}{\linewidth}\centering
+ #2\captionof{figure}{#1}\end{minipage}\par\medskip}
+\newcommand{\pair}[2]{
+ \node[participant,text width=3.4cm] (a) at (0,0) {#1};
+ \node[participant,text width=3.4cm] (b) at (12,0) {#2};}
+\newcommand{\lifelines}[1]{\draw[lifeline] (a.south) -- (0,-#1);
+ \draw[lifeline] (b.south) -- (12,-#1);}
+\newcommand{\across}[2]{\draw[use] (0,-#1) -- node[flowlabel,above]{#2} (12,-#1);}
+\newcommand{\back}[2]{\draw[use] (12,-#1) -- node[flowlabel,above]{#2} (0,-#1);}
+\newcommand{\panel}[1]{\par\smallskip\noindent\begingroup\setlength{\fboxsep}{8pt}
+ \colorbox{pale}{\parbox{\dimexpr\linewidth-19pt\relax}{\color{ink}#1}}\par\endgroup}
+\newcommand{\route}[2]{\textsf{\bfseries #1}\enspace\code{#2}}
+\begin{document}
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+\color{ink}
+{\sffamily\bfseries\Large MIT ROCKET TEAM\par}
+\vspace{1.25cm}
+{\sffamily\bfseries\Huge RT Telemetry UI\par}
+\vspace{0.2cm}
+{\sffamily\bfseries\Huge Developer reference\par}
+\vspace{0.55cm}
+{\Large Codebase architecture, ownership and extension points\par}
+\vspace{0.7cm}
+{\large Desktop 1.2.0-beta.3\quad / \quad 9 December 2026\par}
+\vspace{0.8cm}
+\hrule height 1pt
+\vspace{0.5cm}
+\textbf{Where should a change live?} Start with the owner of the data or resource. The controller owns local device state, the station bridge owns the remote display selection, and the station window owns the widgets. Their boundaries matter when input arrives after a disconnect, a mission is replaced, or a reader seeks through a recording.
+
+This guide traces the major runtime paths from entry point to teardown. Each chapter identifies the modules, the state they own and the tests that exercise their boundaries. Paths for application code are relative to \code{src/rocket_gnc_monitor/} unless explicitly rooted at the repository.
+\par
+\vspace{0.65cm}
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{3.4cm}Y@{}}
+\toprule
+Start here & Composition, role selection, Qt ownership and concurrency.\\
+Trace data & Local ingestion, display adapters, station services and media.\\
+Extend a feature & Mission state, rendering, recordings, simulation and broadcast.\\
+Verify a change & Regression suites, paired application checks and native packaging.\\
+Related reference & Help / Wire protocol describes the application-to-application contract, example payloads and physical network.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+\vfill
+{\small\color{muted}The distribution is named RT\_Telemetry\_UI. The Python import path remains \code{rocket_gnc_monitor}. The diagrams show code dependencies and execution boundaries.\par}
+\end{titlepage}
+\hypersetup{pageanchor=true}
+\setcounter{tocdepth}{1}
+\makeatletter
+\renewcommand*{\l@section}{\vspace{.3em}\@dottedtocline{1}{0em}{2em}}
+\makeatother
+{\small\setlength{\parskip}{0pt}
+\tableofcontents
+\vspace{.25cm}
+\listoffigures}
+
+\subtopic{Diagram key}
+\begin{center}
+\begin{tikzpicture}
+\node[box,text width=3.8cm,align=center] (left) at (0,0) {Component or data owner};
+\node[box,text width=3.8cm,align=center] (right) at (7.3,0) {Receiving component};
+\draw[use] (left) -- node[flowlabel]{call or data} (right);
+\node[note,text width=3.9cm,align=center] at (13,0) {Boundary or lifecycle rule};
+\end{tikzpicture}
+\end{center}
+A dashed enclosure groups objects that share an execution context. Vertical dashed lines in a sequence diagram mark participants over time. Read sequence diagrams from top to bottom.
+\source{For file-level details, follow the implementation paths at the bottom of each page. Test paths are relative to the repository root.}
+
+\topic{Repository map and composition}
+The desktop application is a Python package with a PySide6 event loop. Native dependencies supply numerical operations, serial input, video, mapping and simulation. The repository also contains an OpenRocket bridge, platform installers, versioned contract fixtures and several independent test entry points.
+
+\fig{Composition of a station window. Each arrow names the dependency or operation.}{
+\begin{tikzpicture}
+\node[box,text width=3.7cm] (entry) at (0,0) {\textbf{Entry point}\\\code{__main__.main}};
+\node[box,text width=3.7cm] (w) at (6,0) {\textbf{StationWindow}\\Profile and layout};
+\node[box,text width=3.7cm] (ui) at (12,0) {\textbf{ui.MainWindow}\\Shared instrument views};
+\node[box,text width=3.7cm] (prof) at (0,-2.3) {\textbf{StationProfile}\\Site, role, vehicle, layout};
+\node[box,text width=3.7cm] (c) at (6,-2.3) {\textbf{Controller}\\Local state and workers};
+\node[box,text width=3.7cm] (b) at (12,-2.3) {\textbf{StationNetworkBridge}\\Qt-side peer and display state};
+\node[box,text width=3.7cm] (d) at (6,-4.65) {\textbf{Device and session I/O}\\Serial, video, recorder};
+\node[box,text width=3.7cm] (r) at (12,-4.65) {\textbf{NetworkRuntime}\\HTTP, WebSocket, discovery};
+\draw[use] (entry) -- node[flowlabel]{creates} (w);
+\draw[use] (entry) -- node[flowlabel]{resolves} (prof);
+\draw[use] (prof.east) -- ++(.65,0) |- ([yshift=-9pt]w.west);
+\draw[use] (w) -- node[flowlabel]{extends} (ui);
+\draw[use] (w) -- node[flowlabel]{owns} (c);
+\draw[use] (w.south east) -- node[flowlabel]{attaches} (b.north west);
+\draw[use] (b) -- node[flowlabel]{display} (c);
+\draw[use] (c) -- (d);
+\draw[use] (b) -- (r);
+\end{tikzpicture}}
+
+\begin{tabularx}{\linewidth}{@{}p{4.3cm}Y@{}}
+\toprule
+\textbf{Repository path} & \textbf{Responsibility}\\\midrule
+\code{src/rocket_gnc_monitor} & Qt desktop program, local models, mission participants, media, network and platform support.\\
+\code{resources/} & Fonts, artwork, example data, broadcast assets and the external updater helpers.\\
+\code{simulation_bridge/} & Java bridge source used by the separate nominal simulation job.\\
+\code{vendor/} & Prepared engine, Java runtime, compiled bridge and platform-specific media binaries. These are generated build inputs.\\
+\code{scripts/}, \code{packaging/} & Build orchestration, frozen launcher, PyInstaller spec, installer generation and package checks.\\
+\code{tests/}, \code{references/} & Automated tests, deterministic fixtures and source material for compatibility checks.\\
+\code{docs/} & Source documentation and the PDFs loaded by the packaged Help menu.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+Use the public module entry point to exercise startup. Construct a station directly when the test needs to supply its own profile, data directory, network configuration or device substitutes.
+\source{\code{__main__.py}, \code{station_workspace.py}, \code{ui.py}, \code{controller.py}, repository \code{pyproject.toml}.}
+
+\topic{Startup, profiles and window lifetime}
+\fig{Normal desktop startup. Hardware opens later through explicit device actions.}{
+\begin{tikzpicture}
+\pair{Entry point\\and Qt application}{Profile, window\\and service owners}
+\lifelines{5.15}
+\across{1.1}{Resolve stored choices and explicit CLI overrides}
+\back{1.78}{Wizard accepts an immutable StationProfile or cancels}
+\across{2.46}{Construct StationWindow and shared Controller}
+\across{3.14}{Attach optional network service and role-specific media}
+\across{3.82}{Show window, then attach packaged updater where supported}
+\back{4.50}{Qt signals update views until the last owner shuts down}
+\end{tikzpicture}}
+
+\subtopic{Entry points}
+\code{__main__.main} dispatches \code{--mission-capabilities}, \code{--mission-listen} and \code{--mission-manifest} before ordinary station startup. For a desktop session it constructs the application, resolves the data directory, merges saved choices and CLI overrides, and presents \code{StartupWizard} unless explicitly skipped. Canceling the wizard exits before a device controller is built.
+
+\begin{lstlisting}
+python -m rocket_gnc_monitor --site away2 --role telemetry \
+  --vehicle iris --launch-site custom --skip-setup \
+  --data-dir build/dev-gs2 --no-discovery
+\end{lstlisting}
+\code{--no-discovery} leaves manual network endpoints available. \code{--no-network} starts the ordinary UI without the service. Opening a station feature that needs the service can construct it on demand. Use fresh directories for independent identities and repeatable tests.
+
+\subtopic{Names at different layers}
+\begin{tabularx}{\linewidth}{@{}p{3.15cm}YYY@{}}
+\toprule
+\textbf{Context} & \textbf{Main Base} & \textbf{Tabbed Base} & \textbf{Away 2}\\\midrule
+Profile station & \code{base} & \code{base} & \code{away2}\\
+Telemetry layout & \code{base} & \code{launch_v2} & \code{away}\\
+Wire station & \code{launch} & \code{launch} & \code{gs2}\\
+Local device scope & One board & One board & Board and pointer\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+The UI role \code{telemetry} maps to wire role \code{telem}. Video uses \code{video} and a channel assignment drawn from the profile. The normal Base hardware layout is \code{launch} in the controller. Compatibility layout names also appear in tests and saved state. Preserve their interpretation when changing visible labels.
+\source{\code{__main__.py} (\code{resolve_profile}, \code{main}), \code{startup_wizard.py}, \code{station_profile.py}. Tests in \code{tests/test_startup_wizard.py} and \code{tests/test_station_profile.py}.}
+
+\topic{Qt ownership, threads and shutdown}
+\fig{Workers cross into the GUI through queues and signals. Widgets stay on the Qt thread.}{
+\begin{tikzpicture}
+\node[box,text width=3.75cm] (ser) at (0,0) {\textbf{SerialWorker}\\Decode and enqueue};
+\node[box,text width=3.75cm] (vid) at (0,-1.85) {\textbf{VideoWorker}\\Read FFmpeg output};
+\node[box,text width=3.75cm] (net) at (0,-3.7) {\textbf{NetworkRuntime}\\Asyncio worker thread};
+\node[box,text width=3.75cm] (ctrl) at (6,0) {\textbf{Controller.tick}\\Local state transition};
+\node[box,text width=3.75cm] (view) at (6,-1.85) {\textbf{StationWindow}\\Refresh and render};
+\node[box,text width=3.75cm] (bridge) at (6,-3.7) {\textbf{Bridge.poll}\\Remote state transition};
+\node[box,text width=3.65cm] (io) at (12,0) {\textbf{SessionRecorder}\\SQLite, raw and CSV};
+\node[box,text width=3.65cm] (ar) at (12,-3.7) {\textbf{ObservationArchive}\\Independent writer};
+\node[group,fit=(ctrl)(bridge)(view)] {};
+\draw[use] (ser) -- node[flowlabel]{queue} (ctrl);
+\draw[use] (vid.east) -- ++(.45,0) |- ([yshift=-10pt]ctrl.west);
+\draw[use] (net) -- node[flowlabel]{drain} (bridge);
+\draw[use] (ctrl) -- node[flowlabel]{signals} (view);
+\draw[use] (bridge) -- node[flowlabel]{changed} (view);
+\draw[use] (ctrl) -- node[flowlabel]{records} (io);
+\draw[use] (net.south) -- ++(0,-.95) -| node[flowlabel,pos=.25]{original observations and events} (ar.south);
+\end{tikzpicture}}
+
+\subtopic{Scheduling and bounded work}
+The controller's Qt timer runs at a nominal 30 ms. Each tick caps the simulation step used for local animation at 0.3 seconds and drains at most 2,000 worker messages. A worker event carries \code{generation}, \code{role}, \code{kind} and \code{data}. The controller discards a message when the worker is gone, its generation has changed or the source mode has changed.
+
+The bridge polls every 100 ms and drains at most 2,000 UI event copies. The network thread owns its event loop, sockets, service registration and subscriber queues. An observation callback on a worker thread can publish data without reading widgets. Peer snapshots cross the boundary as detached data. Use an explicit signal to return a background result to Qt.
+
+\subtopic{Teardown order}
+Stop recurring UI work before releasing its owners. The station bridge ends control ownership, closes the viewer, stops the runtime and closes the media provider. The controller's idempotent \code{shutdown} stops its timer, detaches workers, stops video, waits for stream executors, cancels simulation and closes session resources. Its executor waits for queued recorder finalization.
+
+\panel{\textbf{Regression pattern.} Queue one event from an old worker, reconnect the role, then let Qt drain the event. Assert that the replacement connection retains its own state and that a second shutdown completes cleanly.}
+\source{\code{controller.py} (\code{tick}, \code{shutdown}), \code{network_bridge.py} (\code{poll}, \code{stop}), \code{tests/test_window_shortcuts.py}.}
+
+\topic{Local acquisition and display state}
+\code{domain.Sample} is the decoded measurement model. It carries source and timing information, core values, optional details and named actuator data. \code{domain.Mission} stores planning inputs and validates their relationships. \code{settings.AppSettings} stores application preferences. A shared display preference belongs in settings. A coordinate that must travel with a flight belongs in the mission.
+
+\fig{Two sources feed one display adapter while retaining separate histories.}{
+\begin{tikzpicture}
+\node[box,text width=3.75cm] (local) at (0,0) {\textbf{Local source}\\Accepted Sample};
+\node[box,text width=3.75cm] (remote) at (0,-2.45) {\textbf{Remote source}\\Validated observation};
+\node[box,text width=3.65cm] (hist) at (6,0) {\textbf{Controller}\\latest, history, track};
+\node[box,text width=3.65cm] (rh) at (6,-2.45) {\textbf{Station bridge}\\Per-source histories};
+\node[box,text width=3.8cm] (display) at (12,-1.22) {\textbf{Display properties}\\display\_latest\\display\_history\\display\_track};
+\draw[use] (local) -- node[flowlabel]{accept} (hist);
+\draw[use] (remote) -- node[flowlabel]{adapt} (rh);
+\draw[use] (hist.east) -- ++(.73,0) |- ([yshift=7pt]display.west);
+\draw[use] (rh.east) -- ++(.73,0) |- ([yshift=-7pt]display.west);
+\end{tikzpicture}}
+
+\subtopic{Follow one observation}
+\begin{enumerate}
+\item \code{devices.SerialWorker} owns its serial port and calls the incremental decoder in \code{protocol.py}. Receipt time is captured when the host finishes the read containing the last frame byte.
+\item The accepted-frame callback carries the decoded sample together with the original bytes and connection context. The publishing adapter takes a detached copy before asynchronous work. The GUI consumes its own worker messages.
+\item \code{Controller.tick} checks the worker generation, connection and polling state. \code{accept} updates the local sample, histories and recording path. The UI uses \code{changed}, \code{event}, \code{video_frame}, \code{video_reset} and \code{task_done} according to the kind of work.
+\item A remote observation enters \code{StationNetworkBridge._accept_remote}. The receiving adapter respects the sender's schema and preserves unknown native data for inspection. Selection controls the display properties. Local connection health remains tied to the local worker.
+\end{enumerate}
+
+\subtopic{Adding a readout}
+Specify units, source and missing-value behavior in the domain model. Update serialization, the network conversion in both directions and affected views. Use \code{display_units.py} at the presentation edge. Test a real zero, an unavailable value and an older recording without the field. Exercise source switches and a replay seek.
+\source{\code{domain.py}, \code{devices.py}, \code{controller.py}, \code{network/observation.py}. See \code{tests/test_network_display.py} and \code{tests/test_display_units.py}.}
+
+\topic{Workspaces, presentation and geometry}
+\code{ui.MainWindow} constructs the reusable instruments, action callbacks and shared controller. \code{StationWindow} composes them into site-specific layouts. Moving a selector usually means reparenting the existing widget so its state, signal connections and accessibility label follow it. A second widget needs deliberate synchronization with the first.
+
+\begin{tabularx}{\linewidth}{@{}p{4.55cm}Y@{}}
+\toprule
+\textbf{Change} & \textbf{Start here}\\\midrule
+Main Base layout & \code{build_main_base_workspace} constructs the header and reusable components. \code{place_main_base_cards} assigns cells and stretch factors. Diagnostics and the antenna preview share \code{right_stack}.\\
+Tabbed Base & \code{build_base_station_tabs} composes supporting panels. Verify the main layout and Launch v2 separately.\\
+Away ownership & \code{refresh_away_owner} reports the GS identity and request state. The controller also checks ownership for actions invoked by shortcuts.\\
+Station health & \code{away_connection_health.py} models health. \code{away_connections_panel.py} renders the tiles. \code{ltu.py} owns the per-radio HTTPS session and parsed readings.\\
+Plots and tables & \code{plot_controls.py}, \code{plot_header.py} and \code{table_cells.py} centralize repeated behavior. Keep visible history clearing independent from the recorder and source data.\\
+Settings and Help & \code{settings_ui.py} edits preferences. \code{ui.py} registers Help actions against files under \code{resource_root}. The two PDF actions dispatch local file URLs to the operating system.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+\subtopic{Coordinate conventions}
+Geographic positions use WGS84 coordinates. The local scene uses east, north and up relative to an origin. The mount renderer uses positive Y up, positive Z north and negative X east. Azimuth increases clockwise from north. Distinguish ellipsoid height from the mean-sea-level elevation used by weather inputs.
+
+\code{mount_geometry.py} builds the cached stand, turntable and elevation carrier. \code{scene_mesh.py} projects shared geometry. \code{widgets.MountView} receives angles and animates the illustration. Smoothing belongs in the view. Physical status reports the last target. The virtual device owns simulated pose.
+
+\code{rocket_geometry.py} describes the mesh. \code{rocket_pose.py} validates orientation evidence. The panel and view bind that model to Qt. An explicit body-to-ENU scalar-first quaternion uses a positive-Z nose and unit-norm tolerance of 0.001. Raw gyro integrals remain separate numerical measurements. Reference playback and received simulation metadata have their own labels.
+
+\panel{\textbf{Layout checks.} Exercise both vehicles and roles. Inspect the smallest supported window, a 1512 by 982 laptop view and a 1920 by 1080 display. Verify the last table row, a long status message, daylight colors and a missing source.}
+\source{\code{station_workspace.py}, \code{rocket_pose_panel.py}, \code{rocket_pose_view.py}, \code{flight_scene.py}. Tests in \code{tests/test_station_workspace.py} and \code{tests/test_rocket_pose.py}.}
+
+\topic{Station networking in the codebase}
+\subtopic{From endpoint to widget}
+\begin{tabularx}{\linewidth}{@{}p{4.95cm}Y@{}}
+\toprule
+\textbf{Owner} & \textbf{Contract}\\\midrule
+\code{network/protocol.py} & Qt-independent types, size limits and validators. Keep optional fields forward compatible and validate them before any view consumes them.\\
+\code{network/missions.py} & Generate stable publication codes and encode or parse full invites. Match the mission UUID and publisher UUID together.\\
+\code{network/runtime.py} & Run the service thread, HTTP routes, reciprocal subscriptions, discovery, identity checks and event delivery. Public calls submit bounded work or return copies.\\
+\code{network/journal.py} & Retain sequenced events in order. A cursor can request history only within one boot and the retained interval.\\
+\code{network/observation.py} & Convert between domain samples and station observations. Preserve native evidence, quality and source-local timing across conversion.\\
+\code{network_bridge.py} & Tie the service to a particular window, poll peer state, maintain remote history, select sources and apply station requests on the Qt thread.\\
+\code{network_ui.py} & Present publication, entry code, invite, listener settings and current peers. Update listener addresses after the real socket binds.\\
+\code{network_configuration_ui.py} & Edit station assignments and locations through the bridge. The Away ledger in \code{network/configuration.py} owns durable request results.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+\subtopic{Choosing the delivery mechanism}
+\fig{Choose by the lifetime of the information being delivered.}{
+\begin{tikzpicture}
+\node[box,text width=4cm,align=center] (op) at (6,0) {\textbf{What must survive a reconnect?}};
+\node[box,text width=4cm,align=center] (journal) at (0,-2.1) {\textbf{Recent state and history}\\Journal plus snapshot\\Telemetry, status, streams};
+\node[box,text width=4cm,align=center] (direct) at (6,-2.1) {\textbf{Current session only}\\Addressed direct event\\Texts and pointer requests};
+\node[box,text width=4cm,align=center] (ticket) at (12,-2.1) {\textbf{Durable operation result}\\Idempotent ticket\\Station configuration};
+\draw[use] (op.west) -| (journal);
+\draw[use] (op) -- (direct);
+\draw[use] (op.east) -| (ticket);
+\end{tikzpicture}}
+A new journaled state needs a snapshot representation and a replay path. A transient request needs an explicit recipient, validity checks and a defined response to uncertainty. A durable operation needs a request identity and an atomic record before acknowledging success. The companion protocol reference defines the wire fields.
+\source{\code{tests/test_network_runtime.py}, \code{tests/test_network_observation.py}, \code{tests/test_published_missions.py}, \code{tests/test_network_configuration_bridge.py}.}
+
+\topic{Messages and antenna control}
+\subtopic{Station text}
+\code{StationWindow.open_messages} creates one modeless \code{MessagesDialog} on demand. The top-bar button and Mission menu share the same callback. \code{StationNetworkBridge.start} creates a fresh \code{StationMessages} model. The dialog detects replacement of that model, clears its draft and selections, then binds the new history. Each receiving role confirms delivery separately.
+
+\fig{Message dispatch crosses the runtime twice. The receiver originates the delivery receipt.}{
+\begin{tikzpicture}
+\foreach \x/\id/\name in {0/u/Base dialog,4.6/m/Message model,9.2/r/Station runtime,13.8/p/Away app}{
+ \node[participant,text width=2.75cm] (\id) at (\x,0) {\name};
+ \draw[lifeline] (\id.south) -- (\x,-4.8);}
+\draw[use] (0,-1.1) -- node[flowlabel,above]{selected sites, text} (4.6,-1.1);
+\draw[use] (4.6,-1.8) -- node[flowlabel,above]{one copy per target} (9.2,-1.8);
+\draw[use] (9.2,-2.5) -- node[flowlabel,above]{station.message} (13.8,-2.5);
+\draw[use] (13.8,-3.2) -- node[flowlabel,above]{station.receipt} (9.2,-3.2);
+\draw[use] (9.2,-3.9) -- node[flowlabel,above]{poll and match ID} (4.6,-3.9);
+\draw[use] (4.6,-4.6) -- node[flowlabel,above]{delivery state} (0,-4.6);
+\end{tikzpicture}}
+\code{targets()} filters live peers and enforces the Base--Away direction. The runtime checks the direction again when sending and receiving. The UI renders plain text and derives the sender from the peer. If extending groups, test single-site, noncontiguous subsets, both roles at one site, offline selection and a forbidden Away-to-Away attempt.
+
+\subtopic{Pointer ownership}
+\code{PointerPreview} uses the selected GS and the latest status from \code{BasePointer}. \code{PointerControls} captures the current target. Each command compares the displayed target to the latest station, node, boot and generation. A previous dialog cannot operate a replacement device. Base renews the lease while live status supports ownership.
+
+\code{AwayPointer} checks identity, generation, monotonic stamp and sequence before passing an action to \code{Controller.base_pointer_action}. Its action acknowledgement and sequence high-water mark are separate so a renewal cannot hide the last action. \code{Controller._check_pointer_owner} protects local entry points including shortcuts. Local Hold and Disconnect remain available. Expiry, replacement and return end tracking and rotate the generation.
+
+\panel{\textbf{Ownership test.} Connect two live Telemetry windows with a virtual pointer. Acquire control, exercise a local shortcut, request return and confirm release. Repeat while stopping renewals. Check the controller flag and the controls on both windows.}
+\source{\code{station_messages.py}, \code{pointer_link.py}, \code{pointer_panel.py}, \code{controller.py}, \code{tests/test_network_configuration_bridge.py}.}
+
+\topic{Capture, media sessions and playback}
+A profile determines which channels exist. Each local stream has its own worker, source selection and lifecycle. Device identity prevents the same camera from being opened twice. A channel that is still closing retains its reservation until the previous worker exits.
+
+\fig{Local capture is shared by consumers with different latency and durability needs.}{
+\begin{tikzpicture}
+\node[box,text width=3.6cm] (in) at (0,0) {\textbf{VideoWorker}\\FFmpeg decoder};
+\node[box,text width=3.7cm] (view) at (6,2) {\textbf{Frame queue}\\Recent frames for Qt};
+\node[box,text width=3.7cm] (record) at (6,0) {\textbf{LocalVideoRecorder}\\Segmented recording};
+\node[box,text width=3.7cm] (share) at (6,-2) {\textbf{MediaService}\\Shared rendition encoders};
+\node[box,text width=3.6cm] (widgets) at (12,2) {Local channel view};
+\node[box,text width=3.6cm] (disk) at (12,0) {Session assets and timing};
+\node[box,text width=3.6cm] (network) at (12,-2) {Per-viewer SRT sessions};
+\draw[use] (in.east) -- ++(.8,0) |- (view.west);
+\draw[use] (in) -- (record);
+\draw[use] (in.east) -- ++(.8,0) |- (share.west);
+\draw[use] (view) -- (widgets);
+\draw[use] (record) -- (disk);
+\draw[use] (share) -- (network);
+\end{tikzpicture}}
+
+\subtopic{Publisher boundaries}
+\code{media.py} owns local capture, FFmpeg processes, frame metadata and the local video archive. The display queue holds two recent frames. The local recorder has a separate twelve-frame queue. A recording needs an explicit outcome when it falls behind. A display can drop older work to minimize latency.
+
+The bridge calls \code{MediaService.set_source} when a channel's worker changes. The service subscribes to the existing capture. Its manifest describes current channel identity, source mode, epoch and measured frame state. Replacing an input invalidates dependent sessions. The low-level native SRT binding lives in \code{network/media_srt.py}.
+
+\subtopic{Receiver boundaries}
+\code{MediaReceiver} allocates a session, connects its transport, runs the decoder, renews the lease and watches frame freshness. \code{VideoWallNetwork} resolves subscriptions and promotes the main source only when usable frames arrive. \code{video_wall.py} owns display tiles, channel-specific replacement and age labels. Release consumer subscriptions before replacing a wall or ending a profile.
+
+\subtopic{Regression targets}
+Verify simultaneous channels, stale and unavailable feeds, stream epoch changes, interrupted renewals, local capture exclusivity and closing with an active viewer. Changing a source should preserve unrelated recording and display work. Include both physical-style and simulation manifests because they allocate capacity differently.
+\source{\code{media.py}, \code{network/media.py}, \code{network/media_receiver.py}. Tests in \code{tests/test_dual_video.py}, \code{tests/test_network_media.py} and \code{tests/test_network_video_wall.py}.}
+
+\topic{Recording, archives and replay}
+\begin{tabularx}{\linewidth}{@{}p{4.4cm}Y@{}}
+\toprule
+\textbf{Artifact} & \textbf{Owner and recovery boundary}\\\midrule
+\code{observations.jsonl} & \code{ObservationArchive} writes accepted source observations and received station events on an independent thread. Its manifest and gap records describe loss.\\
+\code{session.sqlite} & \code{SessionRecorder} stores samples, events, the raw index and a snapshot-state record. Elapsed time indexes replay. The source sample time remains available separately.\\
+\code{raw.bin} & A sequence of header, payload and CRC32 records. The index points to committed regions. \code{read_raw} rejects an incomplete or corrupt tail.\\
+\code{telemetry.csv}, \code{telemetry_badpackets.csv} & Compatibility exports from the session writer. Column order and conversions are regression-sensitive.\\
+Video segments & A per-channel recorder closes segments independently. Only finalized segments qualify for a live portable snapshot.\\
+\code{.rktflight} & Portable archive of the mission and available model, motor, reference and session data. \code{flight.py} owns path validation, hashes and extraction.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+\fig{The committed snapshot establishes a consistent cut through the files of a live session.}{
+\begin{tikzpicture}
+\pair{Session writer}{Portable flight exporter}
+\lifelines{4.25}
+\across{1.12}{Flush raw and CSV data, commit SQLite sample and offsets}
+\back{1.85}{Read a consistent session snapshot and its committed lengths}
+\across{2.58}{New records continue after the selected cut}
+\node[note,text width=9cm,align=center] at (6,-3.52) {Copy committed prefixes and finalized assets, compute checksums, then publish the completed archive atomically.};
+\end{tikzpicture}}
+
+\subtopic{Reader behavior}
+\code{SessionReader} supplies indexed samples and events at a requested elapsed time. Opening a recorded flight closes active transports and starts replay paused. A seek must invalidate previous presentation state, update the playhead and synchronize per-channel playback. Preserve distinctions between elapsed host time, sample time, UTC and a separately aligned launch origin.
+
+\subtopic{Changing the schema}
+Add backward-compatible defaults at the read boundary. Test with an earlier file and one written by the new version. Include a partial tail, a missing asset, a checksum mismatch, a live save and repeated open/close cycles. Keep file names relative to their archive root and validate them before extraction.
+\source{\code{recording.py}, \code{flight.py} (\code{snapshot_session}, \code{save_flight}, \code{load_flight}), \code{legacy_sample.py}. Tests in \code{tests/test_recording.py}, \code{tests/test_flight.py} and \code{tests/test_session_flow.py}.}
+
+\topic{OpenRocket integration and mission workers}
+The desktop has two OpenRocket integration paths. A nominal trajectory runs as a separate job and produces a reference for playback. An attached Mission participates in a running simulation whose clock and membership are managed by OpenRocket.
+
+\fig{A reference job produces files. An attached Mission exchanges framed messages over loopback.}{
+\begin{tikzpicture}
+\node[box,text width=3.8cm] (j) at (0,0) {\textbf{SimulationJob}\\Validated model and site};
+\node[box,text width=3.8cm] (java) at (6,0) {\textbf{Java bridge process}\\Bundled engine and runtime};
+\node[box,text width=3.8cm] (t) at (12,0) {\textbf{Trajectory}\\Reference and motion};
+\node[box,text width=3.8cm] (or) at (0,-2.1) {\textbf{OpenRocket Mission}\\Clock and run membership};
+\node[box,text width=3.8cm] (worker) at (6,-2.1) {\textbf{Mission worker}\\Contracts and stations};
+\node[box,text width=3.8cm] (qt) at (12,-2.1) {\textbf{BoundaryBridge}\\Qt display and actions};
+\draw[use] (j) -- node[flowlabel]{request} (java);
+\draw[use] (java) -- node[flowlabel]{files} (t);
+\draw[use] ([yshift=5pt]or.east) -- node[flowlabel,above]{advance} ([yshift=5pt]worker.west);
+\draw[use] ([yshift=-5pt]worker.west) -- node[flowlabel,below]{result} ([yshift=-5pt]or.east);
+\draw[use] (worker) -- node[flowlabel]{callbacks} (qt);
+\end{tikzpicture}}
+
+\subtopic{Reference job}
+\code{trajectory.SimulationJob.run} prepares a job directory and launches the Java bridge using the selected model, motor, wind and site inputs. Cancellation and the configured timeout apply to the child process. The directory keeps the inputs, hashes, \code{worker.log} and resulting trajectory. \code{Trajectory.at} samples reference time. Renderer updates alone must never advance the underlying simulation.
+
+\subtopic{Attached Mission}
+\code{mission_attach.MissionLobby} prepares the loopback attachment. \code{mission_worker.run} consumes a private manifest, connects to the loopback owner and verifies session, mission, run, member, participant and connection identity. Input sequences must increase. The hello exchanges capabilities after checking the credential. Configuration creates up to five \code{MissionStation} instances per member.
+
+\code{mission_contracts/wire.py} frames messages. \code{contracts.py} controls JSON decoding, bounds and validation. \code{codec.py} handles declarative codec behavior. The packaged \code{data/v1} fixtures and manifest bind both sides to the same contract revision. A change to a contract requires a matching vector and a compatibility check against the other runtime.
+
+\code{mission_application.MissionController} adapts controller behavior to simulation. \code{BoundaryBridge} coordinates worker callbacks with Qt. \code{mission_network.py} publishes simulated station services. \code{mission_video.py} adapts virtual capture sources. \code{mission_recording.py} and \code{mission_results.py} preserve and query run outputs. Keep the headless worker importable without the desktop GUI.
+\source{\code{mission_runtime.py}, \code{mission_worker.py}, \code{mission_station.py}. See \code{tests/test_mission_contracts.py}, \code{tests/test_mission_lifecycle.py} and \code{tests/test_mission_application.py}.}
+
+\topic{Broadcast composition and OBS}
+The Base Video workspace opens production controls through \code{BroadcastController}. Broadcast consumes frames and telemetry through existing application interfaces. It has its own source selection, timing state and output lifetime. A user can inspect Preview while Program continues showing the previously selected source.
+
+\fig{The renderer receives a time-aligned snapshot. Program goes to a separate output window.}{
+\begin{tikzpicture}
+\node[box,text width=3.75cm] (v) at (0,0) {\textbf{Video sources}\\Camera keys and frames};
+\node[box,text width=3.75cm] (t) at (0,-2.1) {\textbf{Station observations}\\Source and receive times};
+\node[box,text width=3.75cm] (e) at (0,-4.2) {\textbf{Production events}\\Clock and event ledger};
+\node[box,text width=3.7cm] (s) at (6,-2.1) {\textbf{BroadcastSession}\\Histories and selection\\BroadcastSnapshot};
+\node[box,text width=3.9cm] (r) at (12,-2.1) {\textbf{Renderer}\\Frame, overlay and pose};
+\node[box,text width=3.9cm] (p) at (12,0) {Preview in BroadcastPanel};
+\node[box,text width=3.9cm] (pr) at (12,-4.2) {ProgramWindow for OBS};
+\draw[use] (v.east) -| (s.north);
+\draw[use] (t) -- (s);
+\draw[use] (e.east) -| (s.south);
+\draw[use] (s) -- node[flowlabel]{snapshot} (r);
+\draw[use] (r) -- (p);
+\draw[use] (r) -- (pr);
+\end{tikzpicture}}
+
+\subtopic{Code boundaries}
+\code{broadcast_model.py} defines source keys, frame and telemetry records, selections and immutable views. \code{broadcast_timing.py} owns calibration, frame and telemetry histories, clock revisions and the event ledger. \code{broadcast_session.py} applies timing and selection. \code{broadcast_renderer.py} draws a 1920 by 1080 result from a prepared snapshot. Keep input selection and network activity outside the painter.
+
+\code{broadcast_ui.py} defines the panel, frame canvas and Program window. \code{broadcast_settings.py} persists settings. \code{broadcast_events.py} records production events. On a rendering exception the controller logs the failure and substitutes an unavailable slate so a frozen frame cannot masquerade as current video.
+
+\subtopic{OBS boundary}
+\code{obs_bridge.py} owns the local WebSocket client and validates connection generation on return to Qt. \code{obs_presets.py} prepares OBS assets. OBS owns audio, recording and external streaming. A local preview or renderer test can run without an external broadcast.
+
+\panel{\textbf{When adding an overlay,} add an explicit field to the snapshot, define freshness and missing data in the session, render both valid and unavailable cases, then compare Preview with Program before and after a Take.}
+\source{\code{broadcast.py}, \code{broadcast_model.py}, \code{broadcast_timing.py}. See \code{tests/test_broadcast_core.py}, \code{tests/test_broadcast_ui.py}, \code{tests/test_obs_bridge.py}.}
+
+\topic{Changing preferences and display behavior}
+\subtopic{Trace a display setting}
+A preference crosses three boundaries. The settings object defines a durable schema, the controller owns the in-memory value, and the window decides which presentation caches to invalidate. Consider switching between imperial and metric units while a recorded session is open.
+
+\fig{Saving a preference and repainting an existing view.}{
+\begin{tikzpicture}
+\node[box,text width=3.5cm] (d) at (0,0) {\textbf{Settings dialog}\\Candidate values};
+\node[box,text width=4.1cm] (w) at (5.55,0) {\textbf{Window}\\\code{apply_settings}};
+\node[box,text width=4.1cm] (c) at (11.5,0) {\textbf{Controller}\\\code{save_settings}};
+\node[box,text width=4.1cm] (s) at (11.5,-2.1) {\textbf{AppSettings}\\Validate, write, replace};
+\node[box,text width=4.1cm] (r) at (5.55,-2.1) {\textbf{Presentation}\\Tables, labels and plots};
+\node[note,text width=3.5cm] (a) at (0,-2.1) {The recorded sample keeps its original value.};
+\draw[use] (d) -- (w);
+\draw[use] (w) -- (c);
+\draw[use] (c) -- (s);
+\draw[use] (w) -- node[flowlabel]{after save} (r);
+\draw[use] (r) -- (a);
+\end{tikzpicture}}
+
+\code{AppSettings.load} returns defaults for a missing file. Existing JSON must decode to an object. The dataclass constructor supplies defaults for omitted fields and rejects unknown keywords. \code{validate} checks the schema version, field types, unit system, timeout range and absolute paths. With \code{paths=True} it also checks selected resources on disk. The controller records a load error and starts from defaults if the file cannot be read.
+
+\code{save} creates a temporary file beside the destination, serializes the dataclass, flushes and synchronizes it, then calls \code{os.replace}. The controller assigns the new object after that call succeeds. On return the window reapplies the palette, clears the sample and refresh timing caches, and forces the plots to redraw.
+
+\subtopic{Adding a field}
+Give the field a default that reproduces existing behavior for older files. Update validation and the dialog's construction of the candidate object. For a rename, migrate the old key before constructing the dataclass. Exercise an older file, a round trip, a malformed value and a failed save. For a presentation change, use the same sample twice and assert that the second refresh reflects the new setting even though its sample key is identical.
+
+\panel{\textbf{Review question.} Which object still holds a formatted string after a unit change? Check cached table cells, axis titles and the alternate workspace as well as the visible numeric label.}
+\source{\code{settings.py}, \code{controller.py}, \code{ui.py}. See \code{tests/test_settings.py}, \code{tests/test_display_units.py} and \code{tests/test_table_cells.py}.}
+
+\topic{Testing and fault isolation}
+\subtopic{Reproduce the environment}
+From the repository root, use Python 3.13 and the locked dependencies. The setup helper creates an editable installation in \code{.venv}. The examples use a POSIX shell. On Windows, invoke the interpreter under \code{.venv/Scripts} and set the Qt platform in the process environment.
+\begin{lstlisting}
+make setup PYTHON=python3.13
+QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q
+\end{lstlisting}
+The alternative \code{uv sync --locked} uses \code{uv.lock}. Native media and simulation checks require the matching vendor payloads. The multicast qualification in \code{tests/test_mission_network.py} runs when \code{RUN_MISSION_DISCOVERY=1} is set. Record the interface and network used for that check.
+
+\subtopic{Choose the smallest reproduction}
+\begin{tabularx}{\linewidth}{@{}p{3.7cm}Y@{}}
+\toprule
+Symptom & First comparison and relevant tests under \code{tests/}\\
+\midrule
+Wrong startup view & Compare the resolved profile with saved selections in \code{test_startup_wizard.py} and \code{test_station_profile.py}.\\
+Old remote data & Compare the boot identity, event cursor and age in \code{test_network_runtime.py} and \code{test_network_display.py}.\\
+Missing message & Verify recipient selection and the peer's capability in \code{test_network_configuration_bridge.py}. Check the receipt separately.\\
+Blank video tile & Inspect subscription, lease and first decoded frame in \code{test_network_media.py} and \code{test_network_video_wall.py}.\\
+Missing Help PDF & Run \code{test_station_workspace.py} and compare the resource tree in the package with the checked-in file.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+\subtopic{Run the normal station entry point}
+\begin{lstlisting}
+QT_QPA_PLATFORM=offscreen .venv/bin/python -m rocket_gnc_monitor \
+  --station-smoke --site base --role telemetry --vehicle balius \
+  --launch-site custom --data-dir build/smoke-base
+\end{lstlisting}
+Inspect \code{station-smoke-report.json} in the chosen data directory. Repeat with an Away site and the Video role using distinct data directories. For an interactive paired test, launch a Base and an Away with separate profiles, join by code, and send a test message in each direction. Restart the Away process and verify that the new boot replaces the previous peer. Repeat with a second Away excluded from the recipient list.
+\source{\code{__main__.py}, \code{tests/test_published_missions.py}, \code{tests/test_station_workspace.py}. See also \code{docs/BUILD.md} for native prerequisites.}
+
+\topic{Native packaging and bundled references}
+\fig{Source inputs and platform-specific build products.}{
+\begin{tikzpicture}
+\node[box,text width=4.2cm] (src) at (0,0) {\textbf{Checkout}\\Python, resources, Help PDFs};
+\node[box,text width=4.2cm] (ven) at (0,-1.7) {\textbf{Native inputs}\\Python environment, Java, engine, bridge, SRT and media};
+\node[box,text width=3.6cm] (build) at (5.7,-.85) {\textbf{Build driver}\\Manifest and PyInstaller specification};
+\node[box,text width=4.1cm] (mac) at (11.4,0) {\textbf{macOS}\\Application bundle and DMG};
+\node[box,text width=4.1cm] (win) at (11.4,-1.7) {\textbf{Windows x64}\\Directory tree and ZIP};
+\draw[use] (src.east) -- (build.west);
+\draw[use] (ven.east) -- (build.west);
+\draw[use] (build.east) -- (mac.west);
+\draw[use] (build.east) -- (win.west);
+\end{tikzpicture}}
+
+\subtopic{Rebuild the manuals}
+Edit the two self-contained LaTeX files in \code{docs/}. TikZ draws the figures. Run the commands below from the project root in a TeX environment with the required packages. Inspect the rendered pages, table spacing, cross-references and final log before replacing the PDFs. Commit each PDF with its source.
+\begin{lstlisting}
+mkdir -p build/manuals
+latexmk -pdf -halt-on-error -outdir=build/manuals docs/PROTOCOL.tex
+latexmk -pdf -halt-on-error -outdir=build/manuals docs/DEVELOPER.tex
+cp build/manuals/PROTOCOL.pdf build/manuals/DEVELOPER.pdf docs/
+\end{lstlisting}
+The PyInstaller specification collects the \code{docs} and \code{resources} trees. In source mode the window resolves them from the repository root. Frozen builds use \code{sys._MEIPASS}. The Help handler constructs a local-file URL and passes it to \code{QDesktopServices.openUrl}. A missing file or failed handoff raises a visible warning. The operating system chooses the viewer.
+
+\subtopic{Build on the target operating system}
+Use the setup, network media, Java runtime and bridge preparation steps in \code{docs/BUILD.md} for the target architecture. With the matching inputs in \code{vendor/}, run the corresponding command on each host.
+\begin{lstlisting}
+# macOS
+make package-macos
+# Windows
+.venv\Scripts\python.exe scripts\build.py package --platform Windows
+\end{lstlisting}
+Verify the package using \code{scripts/verify_package.py}. Inspect the manifest and run the packaged executable with the same station smoke arguments used for source. Test the extracted Windows folder as a unit. Its executable resolves Qt plugins, native libraries and Help files under \code{_internal}.
+\source{\code{Makefile}, \code{scripts/build.py}, \code{packaging/RocketGNCMonitor.spec}, \code{ui.py}. See \code{tests/test_build.py} and \code{tests/test_universal_package.py}.}
+
+\topic{Versions and desktop updates}
+\subtopic{One build, several representations}
+\begin{tabularx}{\linewidth}{@{}p{4.1cm}Y@{}}
+\toprule
+Consumer & Value and owner for this edition\\
+\midrule
+Desktop and manifest & \code{1.2.0-beta.3} in \code{__init__.py}. The build driver records the application version in the packaged manifest.\\
+Python packaging & \code{1.2.0b3} in \code{pyproject.toml} and the project entry of \code{uv.lock}.\\
+macOS bundle & \code{CFBundleShortVersionString} is \code{1.2.0} and \code{CFBundleVersion} is \code{10200.3} in the PyInstaller specification.\\
+Update feed & GitHub release tags carry a leading \code{v}. A branch push and local build leave the feed at its published version.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+\subtopic{Selecting a candidate}
+The normal frozen startup attaches the update dialog on supported platforms. Automatic checking requires networking. Smoke mode skips this startup path. \code{platform_asset} maps Windows AMD64 and macOS arm64 to their archive suffixes. \code{version_key} compares the numeric version, then alpha, beta, release candidate and final stages, followed by the stage number.
+
+\code{select_update} scans the release list for the highest eligible newer version. It skips drafts. The expected filename is built from the tag and platform suffix. The asset must be uploaded, have the matching GitHub download URL, carry a SHA-256 digest and declare a positive size of at most one GiB. Tests can supply an unordered list with competing prereleases and a malformed higher version to exercise fallback.
+
+\subtopic{Preparing the replacement}
+\code{prepare_update} compares byte count and digest before unpacking. It validates application name, version and architecture in \code{vendor/build-manifest.json}. \code{installed_app} resolves the current target from the executable location. The separate installer receives the parent process ID, staging directory and target path. It waits for shutdown before replacing the installation.
+
+\panel{\textbf{Regression boundary.} Exercise missing assets, a digest mismatch, a wrong architecture, and an older candidate using temporary directories. Verify the previous installation remains usable after a rejected candidate. Use a disposable packaged copy for installation tests.}
+\source{\code{updates.py}, \code{update_ui.py}, \code{resources/updates/install.sh}, \code{resources/updates/install.ps1} and \code{tests/test_updates.py}.}
+\end{document}

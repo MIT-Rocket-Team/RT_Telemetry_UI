@@ -100,7 +100,7 @@ For Linux, run `python scripts/build.py setup`, then use `.venv/bin/python` to r
 
 Generated environments, downloaded vendor runtimes, package outputs and verification captures are ignored. They are rebuilt locally instead of being committed. Historical planning documents, old validation screenshots and the superseded v0 LaTeX report remain in the original repository.
 
-[Migration validation](docs/MIGRATION_VALIDATION.md) · [Station setup and current capabilities](docs/V0A_STATION_MODES.md) · [Operator reference](docs/OPERATOR_GUIDE.md) · [Developer guide](docs/DEVELOPER.md) · [Build guide](docs/BUILD.md) · [macOS universal build](docs/MAC_UNIVERSAL.md) · [Wire protocol](docs/PROTOCOL.md) · [Recording test fixtures](docs/RECORDING_FIXTURES.md) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
+[Migration validation](docs/MIGRATION_VALIDATION.md) · [Station setup and current capabilities](docs/V0A_STATION_MODES.md) · [Operator reference](docs/OPERATOR_GUIDE.md) · [Developer reference (PDF)](docs/DEVELOPER.pdf) · [Developer setup](docs/DEVELOPER.md) · [Build guide](docs/BUILD.md) · [macOS universal build](docs/MAC_UNIVERSAL.md) · [Station protocol (PDF)](docs/PROTOCOL.pdf) · [Serial notes](docs/PROTOCOL.md) · [Recording test fixtures](docs/RECORDING_FIXTURES.md) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
 
 ## Base Video broadcast
 

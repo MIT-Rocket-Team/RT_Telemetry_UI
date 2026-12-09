@@ -11,8 +11,8 @@ from pathlib import Path
 import time
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, QEvent
-from PySide6.QtGui import QAction, QImage, QPixmap, QIcon, QKeySequence, QFont
+from PySide6.QtCore import Qt, QEvent, QUrl
+from PySide6.QtGui import QAction, QDesktopServices, QImage, QPixmap, QIcon, QKeySequence, QFont
 from PySide6.QtWidgets import (
     QMainWindow,
     QWidget,
@@ -430,10 +430,11 @@ class MainWindow(QMainWindow):
         daylight.toggled.connect(lambda enabled: self.guard(lambda: self.set_daylight(enabled)))
         view_menu.addAction(daylight)
         self.help_menu = help_menu = self.menuBar().addMenu("Help")
+        help_menu.addAction("Operator guide (not implemented)").setEnabled(False)
         for title, filename in [
-            ("Operator guide", "OPERATOR_GUIDE.md"),
             ("Implementation status", "IMPLEMENTATION_STATUS.md"),
-            ("Wire protocol", "PROTOCOL.md"),
+            ("Wire protocol", "PROTOCOL.pdf"),
+            ("Developer reference", "DEVELOPER.pdf"),
             ("Third-party notices", "THIRD_PARTY_NOTICES.md"),
         ]:
             action = QAction(title, self)
@@ -572,13 +573,18 @@ class MainWindow(QMainWindow):
             self.connect_role(role)
 
     def show_help(self, filename):
+        path = self.resource_root / "docs" / filename
+        if path.suffix == ".pdf":
+            if not path.is_file() or not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
+                QMessageBox.warning(self, "Help", f"Could not open the PDF.\n{path}")
+            return
         dialog = QDialog(self)
         dialog.setWindowTitle("RT Telemetry UI · Help")
         dialog.resize(850, 720)
         layout = QVBoxLayout(dialog)
         browser = QTextBrowser()
         browser.setOpenExternalLinks(True)
-        browser.setMarkdown((self.resource_root / "docs" / filename).read_text(encoding="utf-8"))
+        browser.setMarkdown(path.read_text(encoding="utf-8"))
         layout.addWidget(browser)
         close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close.rejected.connect(dialog.reject)

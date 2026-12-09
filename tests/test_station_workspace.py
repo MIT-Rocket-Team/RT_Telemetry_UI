@@ -50,6 +50,20 @@ def station(qtbot, tmp_path, monkeypatch):
     window.close()
 
 
+def test_help_opens_bundled_references(station, monkeypatch):
+    opened = []
+    monkeypatch.setattr("rocket_gnc_monitor.ui.QDesktopServices.openUrl",
+                        lambda url: opened.append(url.toLocalFile()) or True)
+    actions = {action.text(): action for action in station.help_menu.actions()}
+    assert not actions["Operator guide (not implemented)"].isEnabled()
+    assert not any("parity" in title.lower() for title in actions)
+    for title, filename in (("Wire protocol", "PROTOCOL.pdf"), ("Developer reference", "DEVELOPER.pdf")):
+        path = station.resource_root / "docs" / filename
+        assert path.read_bytes().startswith(b"%PDF-")
+        actions[title].trigger()
+        assert opened.pop() == str(path)
+
+
 def refresh(window):
     window.last_ui = window.last_table = 0
     window.refresh()

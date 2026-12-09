@@ -1,0 +1,917 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=0.78in,headheight=14pt]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,longtable,array}
+\usepackage{enumitem}
+\usepackage{xcolor,tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,shapes.geometric}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{xurl}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue!45!black,urlcolor=blue!45!black,
+ pdftitle={RT Telemetry UI - Station communication protocol},
+ pdfauthor={MIT Rocket Team},bookmarksnumbered=true}
+\definecolor{ink}{HTML}{17334A}
+\definecolor{accent}{HTML}{007B91}
+\definecolor{pale}{HTML}{EEF5F9}
+\definecolor{muted}{HTML}{526779}
+\definecolor{warm}{HTML}{FFF6DD}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\sffamily\color{muted}MIT ROCKET TEAM / TELEMETRY UI}
+\fancyhead[R]{\small\sffamily\color{muted}Station LAN 1.0}
+\fancyfoot[L]{\small\sffamily Station communication protocol  /  1.2.0-beta.3}
+\fancyfoot[R]{\small\sffamily\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{2em}
+\setlist{nosep,leftmargin=1.4em,topsep=4pt}
+\renewcommand{\arraystretch}{1.18}
+\captionsetup{hypcap=false,font=small,labelfont={bf,color=ink},skip=8pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\nolinkurl{#1}}
+\newcommand{\class}[1]{\nolinkurl{#1}}
+\newcommand{\us}{\ensuremath{\,\mu\mathrm{s}}}
+\newcommand{\ms}{\ensuremath{\,\mathrm{ms}}}
+\newcommand{\api}[2]{\href{javadoc/#1.html}{\texttt{#2}}}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,
+ keepspaces=true,frame=single,rulecolor=\color{accent!35},backgroundcolor=\color{pale},
+ xleftmargin=6pt,xrightmargin=6pt,aboveskip=8pt,belowskip=8pt,showstringspaces=false}
+\tikzset{
+ box/.style={draw=ink!75,fill=pale,rounded corners=2pt,align=left,
+ inner sep=6pt,font=\fontsize{8}{10}\selectfont,minimum height=0.85cm},
+ group/.style={draw=accent!45,dashed,rounded corners=3pt,inner sep=8pt},
+ use/.style={-{Latex[length=5pt]},draw=ink!80,line width=0.55pt},
+ inherit/.style={-{Triangle[open,length=7pt,width=6pt]},draw=ink!80,line width=0.6pt},
+ own/.style={{Diamond[fill=ink,length=6pt,width=4pt]}-,draw=ink!80,line width=0.6pt},
+ flowlabel/.style={font=\fontsize{7.5}{9}\selectfont,fill=white,inner sep=2pt,align=center},
+ note/.style={draw=accent!30,fill=warm,rounded corners=2pt,align=left,inner sep=6pt,
+ font=\fontsize{8}{10}\selectfont},
+ lifeline/.style={draw=muted!65,densely dashed},
+ participant/.style={box,align=center,minimum height=1cm,font=\fontsize{8}{10}\selectfont}
+}
+\newcommand{\topic}[1]{\clearpage\section{#1}}
+\newcommand{\subtopic}[1]{\par\medskip{\large\bfseries\color{ink}#1\par}\nobreak}
+\newcommand{\source}[1]{\par\vfill{\small\color{muted}\textsf{Implementation}\quad #1\par}}
+\newcommand{\fig}[2]{\par\medskip\begin{minipage}{\linewidth}\centering
+ #2\captionof{figure}{#1}\end{minipage}\par\medskip}
+\newcommand{\pair}[2]{
+ \node[participant,text width=3.4cm] (a) at (0,0) {#1};
+ \node[participant,text width=3.4cm] (b) at (12,0) {#2};}
+\newcommand{\lifelines}[1]{\draw[lifeline] (a.south) -- (0,-#1);
+ \draw[lifeline] (b.south) -- (12,-#1);}
+\newcommand{\across}[2]{\draw[use] (0,-#1) -- node[flowlabel,above]{#2} (12,-#1);}
+\newcommand{\back}[2]{\draw[use] (12,-#1) -- node[flowlabel,above]{#2} (0,-#1);}
+\newcommand{\panel}[1]{\par\smallskip\noindent\begingroup\setlength{\fboxsep}{8pt}
+ \colorbox{pale}{\parbox{\dimexpr\linewidth-19pt\relax}{\color{ink}#1}}\par\endgroup}
+\newcommand{\route}[2]{\textsf{\bfseries #1}\enspace\code{#2}}
+\begin{document}
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+\color{ink}
+{\sffamily\bfseries\Large MIT ROCKET TEAM\par}
+\vspace{1.25cm}
+{\sffamily\bfseries\Huge RT Telemetry UI\par}
+\vspace{0.2cm}
+{\sffamily\bfseries\Huge Station communication protocol\par}
+\vspace{0.55cm}
+{\Large Base and Away station interfaces, data flows and timing\par}
+\vspace{0.7cm}
+{\large Station LAN 1.0\quad / \quad Application 1.2.0-beta.3\quad / \quad 9 December 2026\par}
+\vspace{0.8cm}
+\hrule height 1pt
+\vspace{0.5cm}
+\textbf{One mission connects the Base station to as many as four Away stations.}
+At each site, Telemetry and Video can run on different computers. A station name tells the operator where data came from. A node ID and boot ID tell the software exactly which running application sent it.
+
+This reference follows one connection from the physical network through discovery, joining, synchronization and live data exchange. It gives the fields and timing rules needed to implement a compatible station, and explains what an acknowledgement means on each path.
+\par
+\vspace{0.65cm}
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{3.4cm}Y@{}}
+\toprule
+Network & Physical links, station roles, addresses, ports and discovery.\\
+Mission & Publication identity, eight-character codes, invite links and session boundaries.\\
+Data & HTTP resources, WebSocket events, telemetry observations, health, timing and recovery.\\
+Coordination & Operator messages, delivery receipts, station configuration and antenna ownership.\\
+Video & Stream manifests, leased sessions, SRT delivery and source selection.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+\vfill
+{\small\color{muted}This edition describes the desktop implementation. The physical overview identifies the endpoints of the radio paths. The final section reserves the separate Rocket--Station interface for its future specification.\par}
+\end{titlepage}
+\hypersetup{pageanchor=true}
+\setcounter{tocdepth}{1}
+\makeatletter
+\renewcommand*{\l@section}{\vspace{.26em}\@dottedtocline{1}{0em}{2em}}
+\makeatother
+{\small\setlength{\parskip}{0pt}
+\tableofcontents
+\vspace{0.15cm}
+\begingroup\footnotesize\listoffigures\endgroup}
+\definecolor{netblue}{HTML}{CCE4FA}
+\definecolor{receiver}{HTML}{E4D0FA}
+\definecolor{rfgreen}{HTML}{D2F8D0}
+\definecolor{mountyellow}{HTML}{FFFAC7}
+\definecolor{powerpink}{HTML}{FBD3D0}
+\definecolor{sradorange}{HTML}{E57913}
+\tikzset{
+ hardware/.style={rectangle,draw=ink!80,line width=.5pt,inner sep=3pt,align=center,
+ text width=2.45cm,minimum height=1.03cm,font=\sffamily\fontsize{8}{9.4}\selectfont},
+ net/.style={hardware,fill=netblue},rx/.style={hardware,fill=receiver},
+ rf/.style={hardware,fill=rfgreen},mount/.style={hardware,fill=mountyellow},
+ power/.style={hardware,fill=powerpink},srad/.style={draw=sradorange,dashed,line width=1.15pt},
+ cable/.style={{Latex[length=4pt]}-{Latex[length=4pt]},line width=.52pt,draw=ink},
+ radio/.style={use,densely dashed,draw=accent},
+ enclosure/.style={draw=muted!75,inner sep=9pt},
+ sitecap/.style={font=\sffamily\bfseries\footnotesize,text=ink,align=center},
+ wire/.style={font=\sffamily\fontsize{7.3}{8.5}\selectfont,fill=white,inner sep=1.3pt,align=center}}
+\topic{Base and Away station network}
+The Iris communications design has two kinds of radio link. The rocket sends signals to receivers at the launch site and at remote sites. The station computers exchange application data over a separate local IP network. Each of the four Away sites has a dedicated LTU-XR bridge to the launch site, called \textbf{Base} in the UI.
+
+\fig{Project Iris system context. Dashed paths mark radio reception. Solid arrows connect station applications through the LAN.}{
+\begin{tikzpicture}
+\node[rf,text width=3.45cm] (sus) at (2.3,0) {\textbf{Iris sustainer}\\Telemetry, digital and\\analog video, APRS};
+\node[rf,text width=3.45cm] (boo) at (11.9,0) {\textbf{Iris booster}\\Telemetry, analog video\\and APRS};
+\node[enclosure,fit=(sus)(boo)] (v) {};
+\node[sitecap,anchor=south] at (v.north) {Rocket \enspace / \enspace airborne sources};
+\node[rx,text width=4.15cm] (br) at (2.3,-2.9) {\textbf{Base receivers}\\Telemetry and digital video};
+\node[rx,text width=4.15cm] (ar) at (11.9,-2.9) {\textbf{Away receivers}\\Telemetry, APRS and video};
+\node[rx,text width=4.15cm] (bc) at (2.3,-4.85) {\textbf{Base computers}\\Telemetry UI \quad Video UI};
+\node[rx,text width=4.15cm] (ac) at (11.9,-4.85) {\textbf{Away computers}\\Telemetry UI \quad Video UI};
+\node[net,text width=4.15cm] (bn) at (2.3,-6.8) {Launch LAN and switch\\Four bridge endpoints};
+\node[net,text width=4.15cm] (an) at (11.9,-6.8) {Local access point\\One bridge endpoint per site};
+\draw[radio] (sus.south) -- node[wire,left]{local reception} (br);
+\draw[radio] (boo.south) -- node[wire,right]{assigned inputs} (ar);
+\draw[radio] (sus.south east) -- (ar.north west);
+\draw[radio] (boo.south west) -- (br.north east);
+\draw[use] (br) -- node[wire,right]{local interfaces} (bc);
+\draw[use] (ar) -- node[wire,right]{local interfaces} (ac);
+\draw[cable] (bc) -- (bn);
+\draw[cable] (ac) -- (an);
+\draw[cable,line width=.9pt] (bn) -- node[wire]{4 independent\\LTU-XR paths} (an);
+\node[enclosure,fit=(br)(bc)(bn)] (L) {};
+\node[enclosure,fit=(ar)(ac)(an)] (R) {};
+\node[sitecap,below=2pt of L] {Base / launch site};
+\node[sitecap,below=2pt of R] {Away / GS1, GS2, GS3, GS4};
+\end{tikzpicture}}
+
+\subtopic{Hardware diagram key}
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\small]
+\foreach \y/\col/\txt in {0/powerpink/Power,-.61/netblue/Networking,-1.22/rfgreen/RF (radio frequency),-1.83/receiver/Telemetry + Video,-2.44/mountyellow/Antenna Pointer}{
+ \draw[fill=\col,draw=ink!80] (0,\y) rectangle ++(.65,.4);
+ \node[anchor=west] at (.85,\y+.2) {\txt};}
+\draw[srad] (0,-3.05) rectangle ++(.65,.4);
+\node[anchor=west] at (.85,-2.85) {SRAD (team-developed hardware)};
+\draw[radio] (7.7,.2) -- (9,.2);
+\node[anchor=west] at (9.15,.2) {Radio reception};
+\draw[use] (7.7,-.55) -- (9,-.55);
+\node[anchor=west] at (9.15,-.55) {Data in the direction shown};
+\draw[cable] (7.7,-1.3) -- (9,-1.3);
+\node[anchor=west] at (9.15,-1.3) {Two-way connection};
+\draw[cable,densely dashed,draw=accent] (7.7,-2.05) -- (9,-2.05);
+\node[anchor=west] at (9.15,-2.05) {Two-way wireless bridge};
+\draw[draw=muted!75] (7.7,-3.05) rectangle ++(1.3,.4);
+\node[anchor=west] at (9.15,-2.85) {Site or subsystem boundary};
+\end{tikzpicture}
+\end{center}
+Component IDs such as \code{GS-004} identify equipment types in the design review. Logical names such as \code{GS4} identify sites in a mission. Four bridges can all contain the same equipment type.
+
+The overview groups radio paths by site. Reception depends on the installed receiver and channel assignment. At Base the board has a single selected telemetry target. The digital receiver serves the sustainer. The view excludes independent recovery systems outside the station software.
+\source{Project Iris CDR, slides 310, 315, 369--373 and 379. Ground hardware is shown at system level.}
+
+\topic{The four physical bridge paths}
+The launch switch fans out to four separate bridge pairs. At the far end of each pair, a PoE adapter feeds a local access point. The two Away computers join the access point. IP traffic for discovery, station data and video shares the same path.
+
+\fig{The launch LAN fans out once per site. Each horizontal row is a separate point-to-point bridge.}{
+\begin{tikzpicture}
+\node[net,text width=2.55cm] (wan) at (0,0) {\textbf{GS-001}\\Starlink};
+\node[rx,text width=3.3cm] (bt) at (4.9,0) {\textbf{Base Telemetry}\\Station client and server};
+\node[rx,text width=3.3cm] (bv) at (9.65,0) {\textbf{Base Video}\\Station client and server};
+\node[net,text width=2.4cm] (lan) at (0,-2) {\textbf{GS-002}\\Launch switch};
+\draw[cable] (wan) -- node[wire,right]{internet} (lan);
+\draw[ink] (bt.south) -- (4.9,-1.05) -- (9.65,-1.05) -- (bv.south);
+\draw[cable] (lan.east) -- ++(.46,0) |- node[wire,pos=.7]{launch LAN} (4.9,-1.05);
+\draw[ink] (lan.south) -- (0,-8.45);
+\foreach \i/\y in {1/-3.5,2/-5.15,3/-6.8,4/-8.45}{
+ \node[net,text width=2.75cm] (b\i) at (3.1,\y) {GS-003 PoE adapter\\GS-004 LTU-XR};
+ \node[net,text width=2.75cm] (a\i) at (8.1,\y) {GS-004 LTU-XR\\GS-003 PoE adapter};
+ \node[net,text width=2cm] (w\i) at (11.42,\y) {GS-005\\Access point};
+ \node[rx,text width=1.95cm] (u\i) at (14.45,\y) {\textbf{GS\i}\\Telem + Video};
+ \draw[cable] (0,\y) -- (b\i);
+ \draw[cable,densely dashed,draw=accent] (b\i) -- node[wire]{bridge \i} (a\i);
+ \draw[cable] (a\i) -- (w\i);
+ \draw[cable] (w\i) -- node[wire]{Wi-Fi} (u\i);}
+\node[sitecap] at (3.1,-2.43) {Launch endpoints};
+\node[sitecap] at (8.1,-2.43) {Away endpoints};
+\node[sitecap] at (13,-2.43) {Four local WLANs};
+\end{tikzpicture}}
+
+\subtopic{Internet and station traffic}
+Starlink supplies internet service to the launch network. The native mission path uses locally reachable station addresses. Manual endpoint entry can replace multicast discovery across a routed or multicast-filtered segment. The return listener and each negotiated media port still need a route between the participating computers.
+
+\subtopic{Mapping a radio to the right tile}
+The operator assigns one management IPv4 address per point-to-point pair in \textbf{Radios}. A station's advertised UUID identifies its application, while the radio address identifies the bridge being polled. Renumbering an application does not rewire that physical pair. Verify the mapping against the site label when equipment moves. Both Telemetry and Video share capacity on each bridge.
+\source{Project Iris CDR, slides 368--371. The launch-side grouping follows the fourfold repeat in slide 371.}
+
+\topic{Local equipment and UI boundaries}
+\fig{Away station inputs and the pointer interface. Receiver outputs terminate on the computer that owns each device.}{
+\begin{tikzpicture}
+\node[rf] (ta) at (0,0) {Telemetry antenna\\and RF front end};
+\node[rx,srad] (tb) at (4.1,0) {GS-011\\Telemetry PCB};
+\node[rf] (aprs) at (4.1,-1.55) {GS-025\\APRS receiver};
+\node[rx,text width=3.25cm] (tc) at (8.85,0) {\textbf{Telemetry computer}\\RT Telemetry UI};
+\node[mount,srad] (mc) at (13.55,0) {GS-012\\Pointer controller};
+\node[mount] (mot) at (13.55,-1.55) {GS-014 drivers\\GS-015/016 axes};
+\draw[use] (ta) -- (tb);
+\draw[use] (tb) -- node[wire]{local data} (tc);
+\draw[use] (aprs) -| node[wire,pos=.28]{Dire Wolf / KISS} (tc.south);
+\draw[cable] (tc) -- node[wire]{local} (mc);
+\draw[use] (mc) -- (mot);
+\node[rx] (dig) at (0,-3.5) {GS-009\\Digital VRX};
+\node[rx] (hdmi) at (4.1,-3.5) {GS-010\\HDMI capture};
+\node[rx] (ana) at (0,-5.25) {GS-006 / GS-007\\Analog VRX and PCB};
+\node[rx] (rca) at (4.1,-5.25) {GS-008\\RCA capture};
+\node[rx,text width=3.25cm] (vc) at (8.85,-4.35) {\textbf{Video computer}\\RT Telemetry UI};
+\node[net] (ap) at (13.55,-4.35) {GS-005\\Local access point};
+\draw[use] (dig) -- (hdmi);
+\draw[use] (ana) -- (rca);
+\draw[use] (hdmi.east) -- ++(.7,0) |- ([yshift=6pt]vc.west);
+\draw[use] (rca.east) -- ++(.7,0) |- ([yshift=-6pt]vc.west);
+\draw[cable] (vc) -- node[wire]{Wi-Fi} (ap);
+\draw[cable] ([xshift=21pt]tc.south) -- ++(0,-2.15) -| node[wire,pos=.27]{Wi-Fi} (ap.north);
+\end{tikzpicture}}
+
+\fig{Base has its own local inputs in addition to the station streams received through the launch LAN.}{
+\begin{tikzpicture}
+\node[rf] (ant) at (0,0) {Telemetry\\antenna};
+\node[rx,srad] (pcb) at (4.1,0) {GS-011\\Telemetry PCB};
+\node[rx,text width=3.25cm] (tc) at (8.85,0) {\textbf{Base Telemetry}\\Local and remote state};
+\node[rx] (d) at (0,-1.8) {GS-009\\Digital VRX};
+\node[rx] (card) at (4.1,-1.8) {GS-010\\HDMI capture};
+\node[rx,text width=3.25cm] (vc) at (8.85,-1.8) {\textbf{Base Video}\\Local and remote feeds};
+\node[net] (lan) at (13.55,-.9) {GS-002\\Launch LAN};
+\draw[use] (ant) -- (pcb);
+\draw[use] (pcb) -- (tc);
+\draw[use] (d) -- (card);
+\draw[use] (card) -- (vc);
+\draw[cable] (tc.east) -| ([xshift=-8pt]lan.north);
+\draw[cable] (vc.east) -| ([xshift=-8pt]lan.south);
+\node[power] (ps) at (0,-3.68) {GS-026\\Power station};
+\node[power] (strip) at (4.1,-3.68) {GS-027\\Power strip};
+\node[power,text width=6.65cm] (loads) at (10.55,-3.68) {Power to the computers, Starlink, switch\\and four launch-side PoE adapters};
+\draw[use] (ps) -- (strip);
+\draw[use] (strip) -- (loads);
+\end{tikzpicture}}
+
+\subtopic{What crosses the network}
+The Away Telemetry app publishes accepted observations and pointer status. The Video app captures the local receiver outputs and publishes network renditions. The Base operator can therefore view a remote channel without taking ownership of the remote capture device. The pointer stays connected to the Away Telemetry computer during a control handoff.
+
+Iris assigns sustainer digital video at all four Away sites. GS1--GS3 receive sustainer analog, while GS4 receives booster analog. The Base digital input is local. These channel labels describe the receiver assignments. Stage identity for a telemetry observation has its own evidence field.
+\source{Project Iris CDR, slides 369--374. The site drawings use the telemetry PCB label from slides 369, 370, 372 and 373. Software channel assignment follows \code{station_profile.py}.}
+\topic{Station applications and data paths}
+A \textbf{site} is Base or one of GS1--GS4. A \textbf{role} is Telemetry or Video. A \textbf{node} is an installation of one application. Base Telemetry, Base Video and GS1 Telemetry are three independent network endpoints even when two of them share a computer.
+
+\fig{Software boundaries at an Away station and at Base. Arrows follow application data.}{
+\begin{tikzpicture}
+\node[box,text width=3.5cm] (input) at (0,0) {\textbf{Away Telemetry}\\Local observations\\Pointer state and owner};
+\node[box,text width=3.9cm] (service) at (6,0) {\textbf{Station service}\\HTTP resources\\WebSocket event journal};
+\node[box,text width=3.7cm] (base) at (12,0) {\textbf{Base Telemetry}\\Per-source history\\GS tiles and antenna view};
+\node[box,text width=3.5cm] (video) at (0,-2.6) {\textbf{Away Video}\\One capture owner\\Two shared encoders};
+\node[box,text width=3.9cm] (session) at (6,-2.6) {\textbf{Media service}\\Stream manifest\\Leases and SRT listeners};
+\node[box,text width=3.7cm] (wall) at (12,-2.6) {\textbf{Base Video}\\Decode and select\\Thumbnails and main view};
+\draw[use] (input) -- node[flowlabel]{status} (service);
+\draw[use] (service) -- node[flowlabel]{events} (base);
+\draw[use] (video) -- node[flowlabel]{H.264} (session);
+\draw[use] (session) -- node[flowlabel]{SRT} (wall);
+\draw[use] (base.south) -- ++(0,-.6) -| node[flowlabel,pos=.26]{addressed requests via the reverse subscription} (input.south);
+\draw[use] (wall.south) -- ++(0,-.75) -| node[flowlabel,pos=.25]{HTTP media session} (session.south);
+\end{tikzpicture}}
+
+\subtopic{Who opens each connection}
+A subscriber opens an outbound WebSocket to a publisher. The publisher sends events back down that socket. A reciprocal subscription supplies the opposite direction. A Base application can therefore receive observations on its outgoing connection and dispatch a message on a connection that Away opened to Base. The same machine can be both subscriber and publisher.
+
+A Video application negotiates a session with HTTP and then initiates an SRT connection to the source. A station can maintain healthy app heartbeats while a particular camera has no recent frames. The UI reports the two conditions separately.
+
+\subtopic{Site, role and authority}
+A mission publisher advertises the mission title. Each application publishes its own status. A Base operator chooses the displayed telemetry independently of the antenna selector and the promoted video source. The Away Telemetry app owns the pointer connection and decides whether a control request applies. Both app roles support text. Operators use handheld radios for voice.
+
+\panel{\textbf{Trust boundary.} Version 1.0 assumes a trusted station LAN. UUIDs select identities and reject stale sessions. A mission code is a lookup key. The native listener uses HTTP and WebSocket. Network access controls belong to the deployment.}
+\source{\code{network/runtime.py}, \code{network_bridge.py}, \code{station_workspace.py}.}
+
+\topic{Identity, roles and compatibility}
+\begin{tabularx}{\linewidth}{@{}p{3.9cm}Y@{}}
+\toprule
+\textbf{Field} & \textbf{Wire representation and lifetime}\\\midrule
+\code{protocol} & Object with integer \code{major} and \code{minor}. This edition emits 1 and 0. A different major version is incompatible.\\
+\code{node_id} & Persistent installation UUID. Use separate application data directories for concurrent roles on one machine.\\
+\code{boot_id} & New UUID for each network service start or reconfiguration. Journal cursors, device control and media allocations depend on this identity.\\
+\code{mission_id} & UUID for the joined mission, or JSON \code{null} before joining. The same name can refer to different missions.\\
+\code{station} & \code{launch} for Base, or \code{gs1}, \code{gs2}, \code{gs3}, \code{gs4}. UI profiles use \code{base} and \code{away1} through \code{away4}.\\
+\code{role} & \code{telem} or \code{video}. Each occupies a separate slot at the same station.\\
+\code{vehicle_mode} & \code{balius} or \code{iris}. A peer must match the selected vehicle mode.\\
+\code{source_mode} & \code{live}, \code{replay} or \code{simulation}. The subscriber specifies the permitted modes. Control and operator messaging require live peers.\\
+\code{app_version} & Version string of the sending application. Negotiate features using the protocol and advertised capabilities.\\
+\code{generated_mono_ms} & Decimal string giving milliseconds since this service boot. Each service has its own monotonic clock origin.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+\subtopic{Duplicate endpoints and conflicting identities}
+A computer may advertise both Ethernet and Wi-Fi addresses. The runtime merges matching node, boot, station, role and mission identities and prefers an active, recently seen address. The endpoint URL can change without changing the logical source.
+
+Two nodes occupying the same station and role in one mission, source mode and vehicle scope cause a conflict. One node advertising inconsistent boot IDs or logical identities also causes a conflict. A local slot collision or a copy of the local node identity with a different boot ID triggers the same check. Conflicting peers leave source and control selection. A connected subscriber can close with code 1008.
+
+\subtopic{Representation rules}
+JSON objects use UTF-8. Canonical UUIDs use lowercase hexadecimal with hyphens. A protocol counter is a decimal \emph{string} of at most 30 digits, either \code{0} or a positive integer without leading zeros. Identifiers described as hex tokens and pointer action sequences have their own types. Timestamps ending in \code{_utc} use UTC text ending in \code{Z} where specified, or \code{null} when unavailable.
+
+Measurements must be finite JSON numbers or an explicitly permitted null. Boolean flags use JSON booleans. Senders preserve the difference between a valid zero and missing evidence. Decoders validate required fields and retain optional extensions unless a schema explicitly restricts its keys.
+\source{\code{network/protocol.py} (\code{validate_info}, \code{counter}, \code{uuid_text}), \code{network/runtime.py} (\code{_refresh_public}).}
+
+\topic{Addressing and discovery}
+\subtopic{Listener selection}
+The desktop default is \code{0.0.0.0} on TCP 8766. The listener tries the configured port, 8755, 8765 and finally port 0, skipping duplicates. Port 0 asks the operating system to choose a free port. Only an address-in-use failure advances this sequence. A different bind error surfaces as a service error. The socket's actual port becomes the source of truth for discovery, Network details, new invite links and the return subscription.
+
+\fig{A busy listener port is resolved before the station announces itself.}{
+\begin{tikzpicture}
+\foreach \x/\n/\t in {0/p/Configured port,4.2/q/TCP 8755,8.4/r/TCP 8765,12.6/s/OS choice}{
+\node[participant,minimum width=2.8cm] (\n) at (\x,0) {\t};}
+\foreach \i/\j in {p/q,q/r,r/s}{\draw[use] (\i) -- node[flowlabel]{busy} (\j);}
+\node[box,text width=11.8cm,align=center] (ok) at (6.3,-2.15) {\textbf{Successful bind}\quad Read the bound port and publish the reachable endpoint.};
+\foreach \i in {p,q,r,s}{\draw[use] (\i.south) -- (\i.south |- ok.north);}
+\end{tikzpicture}}
+
+\subtopic{Bonjour service record}
+Service type \code{_rt-gs._tcp.local.} advertises the station listener. The instance name begins with \code{rt-base-telem}, \code{rt-gs1-video} or the corresponding site and role. Name collisions can change that label. The host name incorporates the first eight characters of the node UUID. The service record supplies the port and advertised interface addresses.
+\begin{lstlisting}
+p=1
+node=11111111-1111-4111-8111-111111111111
+station=launch
+role=telem
+api=/api/v1
+boot=22222222-2222-4222-8222-222222222222
+\end{lstlisting}
+The client resolves a service, fetches \code{/api/v1/info} and checks its protocol, node, station and role against discovery hints. The HTTP and WebSocket identities establish the current boot. Cache expiry alone says little about a running application's health. The heartbeat governs that decision.
+
+\subtopic{Manual endpoints}
+A bare host and port acquire an \code{http://} prefix. The parser accepts HTTP or HTTPS with an empty path or \code{/api/v1}, optional trailing slash, and a valid port when present. It rejects credentials, query strings and fragments. IPv6 literals require brackets. A manual endpoint follows the same peer checks. The runtime accepts up to 128 distinct manual endpoints.
+\panel{\textbf{Example.} If Base moved to 8755, enter \code{http://192.0.2.10:8755}. A saved invite that names only the old port needs a fresh address or discovery.}
+\source{\code{network/runtime.py} (\code{_run}, \code{_start_discovery}, \code{_resolve_service}), \code{network/protocol.py} (\code{endpoint}).}
+
+\topic{Publishing, joining and reverse connections}
+The live Base operator chooses a printable title of 1--64 characters. The stable lookup identity is the ordered pair of mission UUID and publishing node UUID. Reopening the same mission on its original installation reproduces the same code across service boots.
+
+\subtopic{Eight-character lookup code}
+Concatenate the 16 binary bytes of the mission UUID and the 16 binary bytes of the publisher UUID in standard UUID byte order. Hash the 32 bytes with SHA-256. Encode the first five digest bytes in RFC 4648 Base32. Forty bits produce eight symbols, with no padding. The generator uses A--Z and 2--7. The entry field accepts eight ASCII letters or digits and folds lowercase to uppercase.
+\begin{lstlisting}
+mission    33333333-3333-4333-8333-333333333333
+publisher  11111111-1111-4111-8111-111111111111
+code       MHTLNFN7
+\end{lstlisting}
+Match the code against current publications from discovery or manually supplied endpoints. Zero matches keeps the search pending. Multiple matches require the full invite to disambiguate. A code contains no address or password.
+
+\subtopic{Full invite}
+\begin{lstlisting}
+rtmission://join/33333333-3333-4333-8333-333333333333?base=11111111-1111-4111-8111-111111111111&address=http%3A%2F%2F192.0.2.10%3A8755
+\end{lstlisting}
+The link uses the mission UUID as the path, one \code{base} parameter and repeated URL-encoded \code{address} parameters. The parser accepts at most 4,096 characters and 17 query fields in total. It rejects fragments and unexpected keys, validates both UUIDs and normalizes duplicate addresses. Only the specified publishing identity can satisfy this invite.
+
+\fig{Joining a publication creates two subscriptions between the applications.}{
+\begin{tikzpicture}
+\pair{Away application\\listener 8765}{Publishing Base\\listener 8755}
+\lifelines{4.65}
+\across{1.15}{Discover or enter the Base address, then GET /api/v1/info}
+\back{1.9}{Publication identity, title, vehicle, role and capabilities}
+\across{2.65}{Join, then subscribe with the current Away listener port}
+\back{3.4}{Connect back to the network source address on port 8765}
+\back{4.15}{Verify Away identity and subscribe to its events}
+\end{tikzpicture}}
+The publisher uses the remote IP of the incoming connection and the advertised listener port. It verifies the expected client node. Both listeners must be reachable for two-way exchange. Leaving clears membership and starts a new service context. The recent mission entry lets the operator reopen or recognize a publication.
+\source{\code{network/missions.py}, \code{network_ui.py}, \code{network_bridge.py}, \code{network/runtime.py} (\code{_ws}).}
+
+\topic{HTTP resources and response contracts}
+Resolve every path below under \code{/api/v1}. The station service accepts JSON objects encoded as UTF-8. Requests carrying JSON use \code{Content-Type: application/json}. Native clients use direct connections. A browser Origin must agree with the request scheme and host.
+
+\begin{tabularx}{\linewidth}{@{}p{5.65cm}Y@{}}
+\toprule
+\textbf{Method and path} & \textbf{Successful result}\\\midrule
+\route{GET}{/info} & 200. Common fields, station identity, capabilities, limits and optional publication title. Available before joining.\\
+\route{GET}{/status} & 200. Common fields, \code{as_of_event_seq} and \code{status}.\\
+\route{GET}{/telemetry/latest} & 200. Common fields, watermark and \code{observations}, an array with the most recent accepted observation per vehicle ID.\\
+\route{GET}{/streams} & 200. Common fields, watermark and \code{streams}, the current stream manifest array.\\
+\route{GET}{/events} & 101 on upgrade to WebSocket with subprotocol \code{rt-gs.v1}. The client subscribes after receiving the server hello.\\
+\route{GET}{/configuration} & 200. Current \code{configuration}. With query parameter \code{request_id}, returns a ticket for that request.\\
+\route{PATCH}{/configuration} & 202 for queued work. A repeated completed request can return 200 with its prior result.\\
+\route{POST}{/video/sessions} & 201. Allocated session, credentials, encoding and transport.\\
+\route{PATCH}{/video/sessions/<id>} & 200. Extends an existing lease using a bearer token.\\
+\route{DELETE}{/video/sessions/<id>} & 200 and an empty object after closing the authorized session.\\
+\route{POST}{/commands} & Reserved. This version returns 501 \code{unsupported}.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+\subtopic{Common fields and snapshots}
+The common response fields are \code{protocol}, \code{node_id}, \code{boot_id}, \code{mission_id} and \code{generated_mono_ms}. Resource snapshots additionally report the journal head at capture. Separate HTTP reads may observe different heads. A WebSocket snapshot supplies a single consistent cut across all three resources. Media session responses use their own schema.
+
+\subtopic{Capabilities from the information endpoint}
+\code{telemetry} identifies a Telemetry service. \code{pointer_status} identifies Away Telemetry. \code{pointer_control} advertises live Telemetry support. The control panel is in the main Base layout. \code{station_messages} applies to live roles. \code{video} means a media provider is present. \code{station_configuration} identifies a live Away service. \code{remote_commands}, \code{uplink_enable} and \code{target_switch} are false in this edition.
+
+The \code{clock} object reports \code{quality} and \code{uncertainty_ms}. The \code{limits} object advertises bounds and timers. The \code{supported_event_kinds} list enumerates the three retained event kinds. Direct features use capability flags.
+\source{\code{network/runtime.py} (\code{_application}, \code{_common}, \code{_info}, \code{_get_snapshot}, \code{_media}).}
+
+\topic{WebSocket envelope and subscription}
+Each WebSocket text message contains one JSON object. The server requires the offered subprotocol \code{rt-gs.v1}. It disables WebSocket compression and uses application heartbeats. The first server message is \code{hello}. The client checks its node, boot, mission, station, role, vehicle and source mode against the HTTP identity.
+
+\subtopic{Complete example of an Away subscription}
+\begin{lstlisting}
+{
+  "v": 1,
+  "kind": "subscribe",
+  "node_id": "44444444-4444-4444-8444-444444444444",
+  "boot_id": "55555555-5555-4555-8555-555555555555",
+  "mission_id": "33333333-3333-4333-8333-333333333333",
+  "source_mode": "live",
+  "event_seq": null,
+  "sent_mono_ms": "1532",
+  "sent_time_utc": "2026-12-09T14:00:01.532Z",
+  "payload": {
+    "client_node_id": "44444444-4444-4444-8444-444444444444",
+    "client_boot_id": "55555555-5555-4555-8555-555555555555",
+    "mission_id": "33333333-3333-4333-8333-333333333333",
+    "accept_source_modes": ["live"],
+    "listener_port": 8765,
+    "resume": null
+  }
+}
+\end{lstlisting}
+
+\subtopic{Envelope invariants}
+\code{v} is the integer 1. The \code{kind} string contains 1--80 characters. Node, boot, mission and source mode identify the sender's active context. The \code{payload} is an object. The sender uses its own monotonic counter and a UTC timestamp or null. A retained \code{event_seq} is a positive decimal string. Transient events use JSON null.
+
+\subtopic{Subscription constraints}
+The server waits up to five seconds for \code{subscribe}. Client node and boot in the body must equal the envelope identifiers. Both mission values must match the server's assigned mission. The source mode of the server must appear in the accepted list. An optional \code{listener_port} is an integer from 1 to 65535. The desktop client advertises it when connecting to its named mission publisher.
+
+For a first subscription send \code{resume} as null. On reconnect send an object containing the \emph{publisher's} prior \code{boot_id} and the string \code{after_event_seq} of the last contiguous event the client accepted. The event sequence is independent of the counter used for each telemetry observation.
+\source{\code{network/protocol.py} (\code{validate_envelope}), \code{network/runtime.py} (\code{_ws}, \code{_consume_peer}).}
+
+\topic{Synchronization and reconnects}
+At subscription time the publisher captures the current journal head $B$. It queues synchronization through $B$ and registers the subscriber for live delivery in one event-loop turn. Every following live event has a sequence above $B$.
+
+\fig{Initial synchronization and a later resume from a contiguous cursor.}{
+\begin{tikzpicture}
+\pair{Subscriber\\last accepted cursor}{Publisher\\per-boot journal}
+\lifelines{7.6}
+\back{1.12}{hello \quad identity, first retained sequence, head, heartbeat interval}
+\across{1.84}{subscribe \quad resume = null}
+\back{2.56}{ready \quad sync\_mode = snapshot, through\_event\_seq = 42}
+\back{3.28}{snapshot \quad status, latest and streams as of 42}
+\back{4.0}{sync.complete \quad through\_event\_seq = 42}
+\back{4.72}{Live event 43 \quad store cursor 43 after acceptance}
+\node[note,text width=9.2cm,align=center] at (6,-5.43) {Connection interrupted. Reopen the socket and verify the new hello.};
+\across{6.16}{subscribe \quad same publisher boot, after\_event\_seq = 43}
+\back{6.82}{ready (resume) \quad then retained events 44 through 46}
+\back{7.48}{sync.complete \quad barrier 46, next expected live sequence 47}
+\end{tikzpicture}}
+
+\begin{tabularx}{\linewidth}{@{}p{3.8cm}Y@{}}
+\toprule
+\textbf{Condition} & \textbf{Publisher response after ready}\\\midrule
+No cursor & \code{snapshot}, then \code{sync.complete}. An empty journal can have barrier zero.\\
+Same boot, history available & \code{resume}. Replay all events in $(\mathrm{cursor},B]$ in order. An empty interval is valid.\\
+Different boot & \code{reset} with reason \code{new_boot}, followed by a snapshot and completion.\\
+Cursor before retained history & \code{reset} with \code{cursor_expired}, then a snapshot and completion.\\
+Replay exceeds 1 MiB & \code{reset} with \code{overflow}, then a snapshot and completion.\\
+Same boot, cursor above $B$ & Invalid subscription. The server rejects a cursor ahead of the journal.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+\code{ready} specifies \code{sync_mode}, \code{through_event_seq}, \code{retained_first_event_seq} and \code{head_event_seq}. A reset includes the reason, \code{old_cursor}, first retained sequence and barrier. The client discards its old cursor and duplicate cache. Completion requires the local cursor to equal the stated barrier. A reset records a gap, even when the snapshot restores the display.
+\source{\code{network/journal.py}, \code{network/runtime.py} (\code{_ws}, \code{_consume_peer}).}
+
+\topic{Event ordering, continuity and overload}
+\subtopic{Retained events}
+A publisher maintains one sequence across the following event kinds. Treat the pair \code{(boot_id, event_seq)} as the ordering key for that publisher.
+
+\begin{tabularx}{\linewidth}{@{}p{4.7cm}Y@{}}
+\toprule
+\textbf{Kind} & \textbf{Payload and application rule}\\\midrule
+\code{telemetry.observation} & An accepted observation. Check the receiver station and observation ID against the publisher before updating the vehicle's latest record.\\
+\code{status.changed} & Complete status object. Replace the previous status after validating all required fields.\\
+\code{streams.changed} & Object containing the full \code{streams} array. Replace the manifest and reconsider active media epochs.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+The publisher attaches \code{event_created_mono_ms} and \code{event_created_time_utc} to a retained payload. Replay refreshes envelope send times. The immutable fingerprint is SHA-256 over UTF-8 JSON with sorted keys, compact separators and literal Unicode, omitting only \code{sent_mono_ms} and \code{sent_time_utc} from the envelope.
+
+\subtopic{Subscriber algorithm}
+\begin{enumerate}
+\item Validate the envelope and the sender's node, boot, mission and source mode. A retained kind requires a sequence.
+\item For a previously seen boot and sequence, compare the immutable digest. Ignore an identical copy. Reject different content under the same key. Keep at most 16,384 digests per peer loop.
+\item Require the next contiguous sequence. A gap increments the gap counter, ends live use and starts resynchronization from the last valid cursor after 0.5 seconds.
+\item Validate and apply the event. An unknown optional sequenced event still advances the cursor. A transient event leaves that cursor alone.
+\end{enumerate}
+
+\fig{Acquisition and display use independent bounded queues. A slow viewer can resubscribe.}{
+\begin{tikzpicture}
+\node[box,text width=3cm] (ac) at (0,0) {\textbf{Accepted input}\\Source timestamp};
+\node[box,text width=3.2cm] (j) at (5.7,0) {\textbf{Journal}\\30 s or 16 MiB};
+\node[box,text width=3.4cm] (q) at (11.7,0) {\textbf{Per-subscriber queue}\\2 s or 2 MiB};
+\node[box,text width=3cm] (d) at (0,-1.8) {Local disk archive};
+\node[box,text width=3.2cm] (a) at (5.7,-1.8) {Remote event archive};
+\node[box,text width=3.4cm] (ui) at (11.7,-1.8) {Remote UI copy queue};
+\draw[use] (ac) -- node[flowlabel]{ingress} (j);
+\draw[use] (j) -- node[flowlabel]{publish} (q);
+\draw[use] (ac) -- (d);
+\draw[use] (q.south) -- ++(0,-.35) -| (a.north);
+\draw[use] (q) -- (ui);
+\end{tikzpicture}}
+
+A slow subscriber closes with 1013. Source ingress overflow marks an ingestion gap and requires a service restart. A UI queue drop produces a local \code{ui.gap} indication. Disk archive health has its own error and loss counters. Snapshot recovery reconstructs current state but cannot reconstruct missing historical events.
+\source{\code{network/protocol.py} (\code{event_fingerprint}), \code{network/runtime.py}, \code{network/journal.py}.}
+
+\topic{Status, heartbeat and freshness}
+\subtopic{Station status object}
+\begin{tabularx}{\linewidth}{@{}p{4.1cm}Y@{}}
+\toprule
+\textbf{Key} & \textbf{Contents}\\\midrule
+\code{application} & Object. The UI reports \code{state} and \code{source_mode}. A running process can have every local input disconnected.\\
+\code{telemetry_board} & Hardware object or null when inapplicable. Availability describes the local connection.\\
+\code{pointer} & Hardware object, optionally extended with Away ownership and pose, or null when inapplicable.\\
+\code{video_inputs} & Array, object or null. Capture state, stream identity and frame timing come from the media provider.\\
+\code{network} & Object. The reported metric is \code{application_round_trip}. Radio measurements are polled separately at Base.\\
+\code{clock} & Object with \code{quality} and \code{uncertainty_ms}. The desktop default is \code{unknown} and null.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+Hardware objects require \code{availability} (\code{unsupported}, \code{disconnected}, \code{connected} or \code{error}), \code{changed_mono_ms} as a counter and \code{reason} as text. The bridge normally samples status every 0.5 seconds. It can request an earlier update after a control event. State changes are journaled.
+
+\subtopic{Heartbeat exchange}
+After synchronization the server sends a \code{heartbeat} every second. Its payload includes \code{counter}, \code{source_mono_ms}, \code{head_event_seq}, \code{boot_id}, per-vehicle \code{source_ages_ms} and \code{rtt_ms}. A client echoes the counter in a \code{heartbeat.ack} payload on that same socket. Both envelopes carry a null event sequence.
+
+The publisher times from sending a beat to receiving its matching acknowledgement. A later heartbeat reports the result in milliseconds. The first result may be null. Only a matching outstanding counter refreshes the server's acknowledgement timer. The server closes with code 1001 after ten seconds without an acknowledgement.
+
+\fig{Application state from the local age of the most recent heartbeat.}{
+\begin{tikzpicture}
+\node[participant,fill=rfgreen,text width=3.2cm] (ok) at (0,0) {\textbf{ONLINE}\\age $<3$ s};
+\node[participant,fill=warm,text width=3.2cm] (late) at (6,0) {\textbf{STALE}\\$3 \leq$ age $<10$ s};
+\node[participant,fill=powerpink,text width=3.2cm] (lost) at (12,0) {\textbf{OFFLINE}\\age $\geq 10$ s};
+\draw[use] (ok) -- node[flowlabel]{3 s} (late);
+\draw[use] (late) -- node[flowlabel]{10 s} (lost);
+\end{tikzpicture}}
+An explicit socket error can instead produce \code{DISCONNECTED}. A completed synchronization initializes the heartbeat age. A returning beat refreshes an established link. The two status labels T and V track separate Telemetry and Video nodes. A fresh heartbeat says that the app responds. It carries no guarantee about a camera, board or radio sample.
+\source{\code{network/runtime.py} (\code{peers_snapshot}, \code{_ws}), \code{network_bridge.py} (\code{poll}).}
+
+\topic{Telemetry observations between stations}
+A station publishes one \code{telemetry.observation} for each accepted reception. Two sites can report the same underlying sample. Each reception has its own identity, receive time, validation context and history. This chapter describes the station JSON representation. The enclosed source bytes are opaque to the station transport.
+
+\subtopic{Required observation fields}
+\begin{tabularx}{\linewidth}{@{}p{3.6cm}Y@{}}
+\toprule
+\textbf{Field} & \textbf{Wire contract}\\\midrule
+\code{observation_id} & Text in the form \code{node:boot:counter}. Node and boot are canonical publisher UUIDs. The positive observation counter starts at 1 for each boot.\\
+\code{receiver} & \code{station} must match the publisher. \code{board_id} is 1--80 characters. \code{connection_id} is a UUID identifying the local connection. \code{rssi_dbm} and \code{rx_rssi_dbm} are finite numbers or null. \code{decoder_gaps} and \code{rejected_packets} are decimal counters.\\
+\code{vehicle} & \code{id} is \code{balius}, \code{sustainer}, \code{booster} or \code{unknown}. The \code{basis} is \code{packet_id}, \code{confirmed_switch}, \code{operator_assignment} or \code{unknown}. An unknown basis requires an unknown ID. A confirmed switch requires a UUID \code{target_epoch}, otherwise nullable.\\
+\code{packet} & \code{protocol}, \code{protocol_version}, \code{decoder_version} and \code{type} are strings of 1--160 characters each. \code{sequence} and \code{device_time_ms} are decimal counters or null. Preserve \code{device_boot_id} as supplied, including null. Preserve the raw-data pair described below.\\
+\code{timing} & \code{received_mono_ms} is a counter in the publisher's time base. \code{received_time_utc} is UTC text or null. \code{clock_quality} is \code{unknown}, \code{estimated} or \code{synchronized}. \code{clock_uncertainty_ms} is nonnegative or null.\\
+\code{values} & Canonical display quantities and the complete native representation. The following page defines the nested fields.\\
+\code{quality} & \code{validation} must be \code{accepted}. The publisher includes \code{attribution_confidence} and an array of \code{warnings}.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+\subtopic{Raw-data integrity}
+\code{packet.raw_b64} is canonical padded Base64 of at most 65,536 decoded bytes. A decoder verifies both the encoding by round trip and \code{packet.raw_sha256} against the lowercase SHA-256 hex digest of the decoded bytes. When raw data is unavailable both fields are null and the warning array must give a reason.
+
+\panel{\textbf{Three independent counters.} A board's packet sequence belongs to its source. The observation counter counts receptions at one station. The event sequence also counts status and stream changes. A missing value in one sequence cannot establish a gap in another.}
+\source{\code{network/observation.py} (\code{observation_from_sample}), \code{network/protocol.py} (\code{validate_observation}).}
+
+\topic{Values, clocks and source selection}
+\begin{tabularx}{\linewidth}{@{}p{4.45cm}Y@{}}
+\toprule
+\textbf{Key under values} & \textbf{Meaning at the receiving application}\\\midrule
+\code{state} & \code{code} is an integer or null. \code{name} is text or null. Preserve optional schema and provenance supplied by the source.\\
+\code{position} & \code{lat_deg} and \code{lon_deg} are within $[-90,90]$ and $[-180,180]$. \code{alt_m} is in metres. Each can be null. \code{fix} is Boolean or null. \code{alt_datum} identifies the vertical reference.\\
+\code{baro_altitude} & \code{value_m} is a finite number or null. \code{datum} uses the same four labels as position altitude.\\
+\code{velocity_enu_m_s} & Three finite numbers in east, north, up order in metres per second, or null. A scalar speed cannot populate this vector.\\
+\code{orientation} & Null or an object carrying \code{body_axes} and four scalar-first \code{quaternion_wxyz} components. The norm must be within 0.001 of one.\\
+\code{flight_status} & \code{motor_ignited}, \code{motor_burning} and \code{parachute_deployed} are each Boolean or null. The object includes \code{evidence_source}.\\
+\code{native_schema}, \code{native} & Nonempty schema identifier and a JSON object preserving the source sample. The desktop adapter recognizes \code{rocket-telemetry.sample/1}.\\
+\code{simulation_display} & Optional received-packet visualization metadata from a simulation publisher. The display checks packet identity and transmission time before using it.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+Altitude datums are \code{wgs84_ellipsoid}, \code{msl}, \code{agl_launch} and \code{unknown}. The current desktop adapter requires a valid horizontal fix and coordinates to export position. It requires a three-dimensional fix for GPS altitude. An absent orientation leaves the model neutral.
+
+\subtopic{Age without synchronized clocks}
+Let $r$ be the source receive time, $s$ the envelope send time, $a$ the time of arrival on the subscriber and $n$ its current time. In milliseconds,
+\[
+ A_{\min}=(s-r)+\max(0,n-a).
+\]
+The receiver checks that $s\ge r$. Each subtraction uses a single clock. The unknown transit interval makes this a lower bound. For example, 18 ms at the source and 24 ms since arrival yield a lower bound of 42 ms.
+
+\subtopic{Best connection}
+Once a second, Base filters to synchronized, online, unambiguous Telemetry receivers in scope. It excludes missing ages and samples beyond the configured freshness window. It ranks candidates first by $\max(60,A_{\min})$, then by RTT, preference for the current node, station and node ID. Missing RTT ranks last. Base waits if none qualifies. Each plot follows one source's history.
+\source{\code{network/observation.py}, \code{network/runtime.py} (\code{peers_snapshot}), \code{network_bridge.py} (\code{best_telemetry_node}).}
+
+\topic{Operator messages and delivery receipts}
+\textbf{Base can select any subset of GS1--GS4. Away sends only to Base.}
+Both Telemetry and Video may participate. Each selected site expands to the currently eligible app instances at that site. The UI lists a receipt per receiving role. Voice communication uses handheld radios.
+
+\fig{Selective group delivery. A receipt travels back on a separate subscription.}{
+\begin{tikzpicture}
+\foreach \x/\id/\name in {0/a/Base,5/b/GS1,10/c/GS2,15/d/GS3}{
+ \node[participant,minimum width=1.75cm] (\id) at (\x,0) {\textbf{\name}};
+ \draw[lifeline] (\id.south) -- (\x,-4.7);}
+\draw[use] (0,-1.1) -- node[flowlabel,above]{message $M$} (5,-1.1);
+\draw[use] (0,-1.9) -- node[flowlabel,above,pos=.5]{same ID $M$, addressed to GS3} (15,-1.9);
+\draw[use] (5,-2.7) -- node[flowlabel,above]{receipt $M$} (0,-2.7);
+\draw[use] (15,-3.5) -- node[flowlabel,above,pos=.5]{receipt $M$} (0,-3.5);
+\draw[use] (5,-4.3) -- node[flowlabel,above]{reply $N$} (0,-4.3);
+\node[note] at (10,-4.25) {GS2 excluded};
+\end{tikzpicture}}
+
+\subtopic{Direct event payload}
+\begin{lstlisting}
+{
+  "node": "44444444-4444-4444-8444-444444444444",
+  "boot": "55555555-5555-4555-8555-555555555555",
+  "station": "gs1",
+  "id": "8c68919115364dee89569efe60d83f32",
+  "text": "Please confirm the network check."
+}
+\end{lstlisting}
+\code{station.message} uses a 32-character lowercase hexadecimal ID and a single line of 1--280 printable characters with non-whitespace content. The sender trims outer spaces. All copies of one dispatch share the ID. Each has the destination node, boot and station. Sender identity comes from the validated envelope and peer identity. Display text is plain text.
+
+\code{station.receipt} reverses the target fields, echoes \code{id} and omits \code{text}. The receiving UI admits one recent copy per sender and ID and can repeat a receipt for duplicates. The sender accepts a receipt only from a targeted node and boot.
+
+\subtopic{Delivery state}
+An eligible peer shares the live mission and vehicle, advertises \code{station_messages}, is synchronized and online, and has no identity conflict. The sender checks the selected set again before dispatch. The receiver also checks direction and destination. Direct envelopes carry null \code{event_seq}. The app keeps the latest 100 entries in memory for the service session.
+
+\textbf{Sending} becomes \textbf{Delivered} on application receipt. After five seconds without a receipt the result reads \textbf{Unconfirmed}. A later receipt can still confirm it. Delivery gives no evidence that a person has read the text. Reconnection does not replay missed messages.
+\source{\code{station_messages.py}, \code{network/runtime.py} (\code{send_direct}, \code{_consume_peer}).}
+
+\topic{Station assignment and location}
+A live Base application can request a change to an Away station's assignment, antenna location or both. The receiving app must already know a matching live Base peer in the same mission and vehicle scope. Its checks include node, boot, conflict state and a recently seen connection.
+
+\subtopic{Configuration request}
+\begin{lstlisting}
+PATCH /api/v1/configuration
+Content-Type: application/json
+
+{
+  "request_id": "66666666-6666-4666-8666-666666666666",
+  "client_node_id": "11111111-1111-4111-8111-111111111111",
+  "client_boot_id": "22222222-2222-4222-8222-222222222222",
+  "expected_node_id": "44444444-4444-4444-8444-444444444444",
+  "expected_boot_id": "55555555-5555-4555-8555-555555555555",
+  "mission_id": "33333333-3333-4333-8333-333333333333",
+  "station": "gs1",
+  "location": {
+    "lat_deg": 42.0, "lon_deg": -77.0, "alt_m": 250.0,
+    "alt_datum": "wgs84_ellipsoid", "label": "Example site",
+    "coordinate_input": {"format": "latlon", "code": "42.0, -77.0"}
+  }
+}
+\end{lstlisting}
+All six UUID fields are required. Supply at least one of \code{station} and \code{location}. The station must be \code{gs1} through \code{gs4}. A supplied location requires latitude, longitude, altitude, altitude datum and label. Only the documented fields are accepted.
+
+\begin{tabularx}{\linewidth}{@{}p{4.4cm}Y@{}}
+\toprule
+\textbf{Location field} & \textbf{Validation}\\\midrule
+\code{lat_deg}, \code{lon_deg} & Finite degrees in $[-90,90]$ and $[-180,180]$ respectively.\\
+\code{alt_m}, \code{alt_datum} & Finite metres in $[-12000,100000]$. The location contract requires \code{wgs84_ellipsoid}.\\
+\code{label} & Text up to 160 characters, excluding character codes below 32.\\
+\code{coordinate_input} & Optional object with \code{format} equal to \code{latlon}, \code{mgrs} or \code{pluscode} and a \code{code} string up to 160 characters. Preserves the operator's original coordinate text.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+\subtopic{Readback}
+\route{GET}{/configuration} returns the current configuration. To check the result of the example request, append \code{?request_id=66666666-6666-4666-8666-666666666666}. Match the returned mission, node and request ID before associating a result with an operator action. A station-number change can produce a new boot ID.
+\source{\code{network/configuration.py} (\code{validate_configuration_request}), \code{network_bridge.py} (\code{configuration_snapshot}).}
+
+\topic{Configuration tickets and recovery}
+\fig{A durable ticket bridges the HTTP worker, the Qt owner and a possible application restart.}{
+\begin{tikzpicture}
+\foreach \x/\id/\name in {0/a/Base client,6.3/b/Away HTTP service,12.6/c/Away Qt owner}{
+\node[participant,text width=3.2cm] (\id) at (\x,0) {\name};
+\draw[lifeline] (\id.south) -- (\x,-7.55);}
+\draw[use] (0,-1.1) -- node[flowlabel,above]{PATCH with request ID} (6.3,-1.1);
+\node[note] at (6.3,-1.82) {Validate and persist queued ticket};
+\draw[use] (6.3,-2.52) -- node[flowlabel,above]{202 queued} (0,-2.52);
+\draw[use] (6.3,-3.22) -- node[flowlabel,above]{Drain pending request} (12.6,-3.22);
+\node[note] at (12.6,-3.96) {Apply configuration};
+\draw[use] (12.6,-4.72) -- node[flowlabel,above]{Persist applied or failed} (6.3,-4.72);
+\node[note,text width=7.1cm,align=center] at (9.45,-5.54) {A station-number change restarts the service after persistence.};
+\draw[use] (0,-6.36) -- node[flowlabel,above]{GET by request ID} (6.3,-6.36);
+\draw[use] (6.3,-7.13) -- node[flowlabel,above]{200 with terminal ticket} (0,-7.13);
+\end{tikzpicture}}
+
+The public ticket contains \code{request_id}, \code{state}, \code{result} and \code{error}. The initial \code{queued} ticket has null result and error. An \code{applied} result reports the applied \code{configuration} and \code{restart_required}. A \code{failed} ticket supplies error text. A location change ends tracking updates. The Qt thread applies the change and stores the result before a renumbering restart.
+
+\subtopic{Idempotency and retry policy}
+\begin{itemize}
+\item The Away ledger stores a SHA-256 digest of sorted compact JSON for each request. Reusing the same ID and body retrieves the existing result. A changed body under the same ID returns 409 \code{idempotency_conflict}.
+\item A completed request can be recovered after renumbering. A new request aimed at an old service boot returns 409 \code{stale_boot}. Reload the target identity before issuing another change.
+\item The desktop client allows up to three PATCH attempts after transport errors, 0.5 seconds apart, reusing the request. It polls at 0.3-second intervals for up to 20 seconds. A lost acknowledgement leaves the outcome uncertain until readback.
+\item The ledger retains up to 128 records for one hour. A full ledger returns 429. On startup an interrupted queued entry becomes failed. The persistence path writes a temporary file, flushes it and replaces the ledger atomically.
+\end{itemize}
+\source{\code{network/configuration.py} (\code{ConfigurationLedger}), \code{network/runtime.py} (\code{_patch_configuration}), \code{network_bridge.py} (\code{_send_configuration}).}
+
+\topic{Antenna status and control ownership}
+The main Base Telemetry view selects a single GS. The actual device remains attached to the Away Telemetry app. Both apps require a unique online, synchronized, conflict-free live Telemetry peer in the same mission and vehicle mode with \code{pointer_control} enabled.
+
+\subtopic{Pointer status extension}
+A connected Away pointer extends the hardware status in \code{status.pointer}. The same object arrives in a snapshot or a retained status change.
+\begin{lstlisting}
+{
+  "availability": "connected", "changed_mono_ms": "2031",
+  "reason": "Connected", "virtual": true, "tracking": false,
+  "pose": [120.0, 40.0], "owner": "away", "requested": false,
+  "generation": "cb0f59067d7e4fda87288e62f873472a",
+  "base": "22222222-2222-4222-8222-222222222222",
+  "stamp": "3020", "sequence": 0, "feedback": ""
+}
+\end{lstlisting}
+\begin{tabularx}{\linewidth}{@{}p{3.55cm}Y@{}}
+\toprule
+\textbf{Extension} & \textbf{Meaning}\\\midrule
+\code{generation} & A fresh 32-character lowercase hex identifier for this control context. Device replacement, a Base boot change, lease expiry or release invalidates the old generation.\\
+\code{base} & Boot UUID of the eligible Base peer seen at Away, or null. The selected Base must see its own boot reflected before taking control.\\
+\code{owner}, \code{requested} & Owner is \code{away} or \code{base}. A true request means Away has asked for control back. The request alone leaves the owner in place.\\
+\code{virtual}, \code{pose} & A Boolean and either null or a two-number array in degrees, azimuth then elevation. Virtual reports simulated pose. Physical reports the last dispatched target, with azimuth normalized modulo $360^\circ$.\\
+\code{tracking} & Whether the Away controller is generating tracking targets.\\
+\code{stamp} & Away monotonic milliseconds as a counter. Base echoes this value in direct requests.\\
+\code{sequence} & Last handled action sequence, initially zero. Renewals update the receive high-water mark separately.\\
+\code{feedback} & Empty string on a handled action without an application error, or an error description of at most 512 characters.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+Base binds the preview to station, node, boot and generation. An unavailable pointer, an expired status or a changed identity clears the old target. A stale control dialog closes. A physical pose stays unavailable until the station has a target to report.
+\source{\code{pointer_link.py}, \code{network/protocol.py} (\code{validate_pointer_status}), \code{pointer_panel.py}.}
+
+\topic{Control handoff and lease expiry}
+\fig{The Away app owns the lease and reports the result of each handoff.}{
+\begin{tikzpicture}
+\pair{Base Telemetry\\selected GS4}{GS4 Telemetry\\pointer owner}
+\lifelines{6.85}
+\back{1.1}{Status with generation $G$, owner away, stamp $t_0$}
+\across{1.85}{take with $G$, sequence 1 and echoed $t_0$}
+\back{2.60}{Status reports owner base and sequence 1}
+\across{3.35}{renew \quad every 750 ms while controlled}
+\back{4.10}{Away requests return \quad requested = true}
+\across{4.85}{release after operator chooses Return}
+\back{5.60}{New generation, owner away, request cleared}
+\node[note,text width=11cm,align=center] at (6,-6.5) {If renewal stops, Away ends tracking and restores local ownership after three seconds.};
+\end{tikzpicture}}
+
+\subtopic{Direct request}
+\code{pointer.control} has null \code{event_seq}. Its object contains \code{node}, \code{boot} and \code{station} for the destination, \code{generation}, \code{action}, \code{angles}, \code{sequence} and \code{stamp}. The request sequence is an integer in $[1,2^{53}-1]$. Away requires a strictly increasing value and a stamp less than 2,500 ms old on its own clock. A future stamp is invalid.
+
+\begin{tabularx}{\linewidth}{@{}p{3.25cm}Y@{}}
+\toprule
+\textbf{Action} & \textbf{Away application behavior}\\\midrule
+\code{take} & Hold the previous activity, assign Base ownership and start the three-second lease. The selector locks to the selected station.\\
+\code{renew} & Extend the lease while Base owns the pointer. A renewal cannot acquire control.\\
+\code{point} & Carry a two-number \code{angles} array in degrees. Away validates the local route and uses its manual-pointing path. Other actions use null angles.\\
+\code{track}, \code{hold} & Start local tracking subject to Away's local checks, or stop generating tracking targets. A previously dispatched move may continue.\\
+\code{zero} & Invoke the Away controller's reference operation. The reported target is still a software value.\\
+\code{release} & End tracking, return ownership and rotate the generation. Away can again use local manual controls.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+Base waits up to three seconds for an action result. Hold and release remain available while a reply is pending. Requests bypass replay. Application handling cannot establish actual position or mechanical completion.
+\source{\code{pointer_link.py} (\code{AwayPointer}, \code{BasePointer}), \code{controller.py}, \code{pointer_panel.py}.}
+
+\topic{Video channel and stream contracts}
+\fig{One capture supplies local display, recording and two independently shared network renditions.}{
+\begin{tikzpicture}
+\node[rx] (src) at (0,0) {Receiver output\\USB capture};
+\node[box,text width=2.55cm,align=center] (o) at (4.15,0) {Local capture owner\\Decoded frames};
+\node[box,text width=3.05cm,align=center] (prev) at (8.7,1.55) {Preview encoder\\320 $\times$ 180};
+\node[box,text width=3.05cm,align=center] (main) at (8.7,-1.55) {Main encoder\\960 $\times$ 540};
+\node[net,text width=3.05cm] (p) at (13.3,1.55) {SRT sessions\\Base thumbnails};
+\node[net,text width=3.05cm] (m) at (13.3,-1.55) {SRT sessions\\Base primary pane};
+\node[box,text width=2.55cm,align=center] (d) at (4.15,-2.65) {Local display\\and recorder};
+\draw[use] (src) -- (o);
+\draw[use] (o.east) -- ++(.46,0) |- (prev.west);
+\draw[use] (o.east) -- ++(.46,0) |- (main.west);
+\draw[use] (o) -- (d);
+\draw[use] (prev) -- (p);
+\draw[use] (main) -- (m);
+\end{tikzpicture}}
+
+\subtopic{Manifest identity}
+Read \code{streams} from HTTP, a snapshot or \code{streams.changed}. A manifest entry describes \code{stream_id}, \code{channel_id}, \code{station}, \code{vehicle}, \code{radio_type}, \code{source_mode} and \code{media_epoch}. Use the actual stream ID supplied by the source. A replacement source changes the epoch and invalidates the old session.
+
+Balius channels are \code{balius.digital} and \code{balius.analog}. Iris uses \code{sustainer.digital}, \code{sustainer.analog} and \code{booster.analog}. The local keys are \code{digital}, \code{analog} and \code{analog2}. Simulation publishers can advertise their own channel identifiers.
+
+\subtopic{Frame and encoding metadata}
+\code{capture_state} describes the local input. \code{rf_lock} and \code{source_resolution} can be null. \code{source_fps} is measured from frame arrivals. \code{decoded_resolution} describes decoded dimensions. \code{capture_timing_basis} is \code{host_frame_delivery_after_decode}. The capture delay uncertainty can remain unknown. A delivery timestamp measures the host's observation of a decoded frame.
+
+\begin{tabularx}{\linewidth}{@{}l Y r r r@{}}
+\toprule
+\textbf{Rendition} & \textbf{Pixels} & \textbf{FPS limit} & \textbf{Target bit/s} & \textbf{Maximum bit/s}\\\midrule
+\code{preview} & $320\times180$ & 10 & 250,000 & 300,000\\
+\code{main} & $960\times540$ & 30 & 3,000,000 & 4,000,000\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+Each rendition includes \code{name}, \code{codec}, \code{container}, \code{transport}, \code{width}, \code{height}, \code{fps_limit}, measured \code{fps}, \code{target_bitrate}, \code{max_bitrate}, \code{available}, \code{reason} and \code{timing}. The desktop stack carries H.264 in MPEG-TS over SRT. Measured FPS can be null before enough frames have arrived.
+\source{\code{network/media.py} (\code{RENDITIONS}, \code{MediaService}), \code{network/media_receiver.py}, \code{video_wall.py}.}
+
+\topic{Media negotiation and leases}
+\fig{The viewer initiates both HTTP session negotiation and the SRT connection.}{
+\begin{tikzpicture}
+\pair{Base Video\\viewer}{Away Video\\publisher}
+\lifelines{5.6}
+\across{1.1}{GET /streams or subscribe to the stream manifest}
+\across{1.8}{POST /video/sessions with expected boot and media epoch}
+\back{2.5}{201 with session ID, token, host, port and SRT Stream ID}
+\across{3.2}{SRT caller opens the negotiated UDP endpoint}
+\back{3.9}{MPEG-TS carrying H.264 frames}
+\across{4.6}{PATCH /video/sessions/<id> every 10 s}
+\across{5.3}{DELETE /video/sessions/<id> on close}
+\end{tikzpicture}}
+
+\subtopic{Allocate}
+The POST body requires six UUIDs, \code{request_id}, \code{client_node_id}, \code{client_boot_id}, \code{mission_id}, \code{expected_server_boot_id} and \code{expected_media_epoch}, plus \code{stream_id} and \code{rendition}. The provider checks the requested stream, source mode, camera health and a source frame within five seconds. Reusing an identical active request retrieves the prior allocation. A changed request with the same ID returns 409. An ended allocation can return 410.
+
+\subtopic{Connect}
+The response includes \code{session_id}, \code{session_token}, \code{server_boot_id}, \code{media_epoch}, \code{stream_id}, \code{rendition}, \code{lease_ms}, \code{encoding} and \code{transport}. The source allocates one listener from UDP 55000--55031 by default. The viewer reads the supplied host and port, mode \code{caller}, latency 120 ms, codec \code{h264}, container \code{mpegts} and \code{srt_streamid} of the form \code{rt1:<session-id>:<token>}. The token contains 16 random bytes represented as 32 hex characters.
+
+\subtopic{Renew, promote and close}
+PATCH and DELETE require \code{Authorization: Bearer <session_token>}. The PATCH body must be exactly \verb|{"lease_ms":30000}|. Successful renewal restarts the 30-second lease. The desktop viewer renews every ten seconds. A failed renewal or five seconds without a decoded frame ends the receive attempt. Promotion keeps the previous picture until the chosen primary stream produces a decoded frame.
+
+A physical publisher permits two preview and two main sessions in total. The OpenRocket simulation configuration permits four viewers per stream and rendition, bounded by 32 listener ports per station. An expired session is closed. Ended request records age out after 60 seconds. Use a fresh manifest and request ID for a new allocation.
+\source{\code{network/media.py} (\code{Session}, \code{MediaService}), \code{network/media_receiver.py} (\code{MediaReceiver}).}
+
+\topic{Bridge monitoring and the GS tiles}
+A Base operator assigns one management address to each physical bridge. The LTU-XR client polls that endpoint over HTTPS. A station heartbeat flows between applications across the bridge. These two measurements can fail independently.
+
+\fig{Three measurements shown together for one Away site.}{
+\begin{tikzpicture}
+\node[net,text width=3.45cm] (radio) at (0,1.65) {LTU-XR\\management endpoint};
+\node[rx,text width=3.45cm] (app) at (0,0) {Away application\\heartbeat};
+\node[rx,text width=3.45cm] (obs) at (0,-1.65) {Accepted observation\\receive timestamp};
+\node[box,text width=4cm] (r) at (6,1.65) {\textbf{Radio metrics}\\Capacity, use and signal};
+\node[box,text width=4cm] (t) at (6,0) {\textbf{Station health}\\T/V status and app RTT};
+\node[box,text width=4cm] (f) at (6,-1.65) {\textbf{Source freshness}\\Sample age lower bound};
+\node[participant,text width=3.25cm,minimum height=2.8cm] (tile) at (12.4,0) {\textbf{GS1 tile}\\Signal color\\Capacity bar\\Application RTT\\Sample age};
+\draw[use] (radio) -- node[flowlabel]{HTTPS} (r);
+\draw[use] (app) -- node[flowlabel]{1 s} (t);
+\draw[use] (obs) -- node[flowlabel]{event} (f);
+\draw[use] (t) -- (tile);
+\draw[use] (r.east) -| (tile.north);
+\draw[use] (f.east) -| (tile.south);
+\end{tikzpicture}}
+
+\subtopic{Management session}
+The monitor opens \code{login.cgi}, submits the two login fields as multipart form data, retains the session and reads \code{status.cgi}. Polling normally runs every two seconds with one outstanding request per endpoint. The client binds the first accepted self-signed certificate to the session. An expired session can restart login. A failed poll, lost association or six seconds without a fresh reading clears the displayed radio data.
+
+\subtopic{Parsing and units}
+The parser requires \code{host.devmodel} equal to \code{LTU-XR}, \code{wireless.count} equal to one and one peer object in \code{wireless.sta}. Station mode \code{sta-ptp} also requires \code{rstatus} equal to 5. The peer's \code{signal} in $[-150,0)$ is the dBm reading. The positive relative RSSI field has a different reference.
+
+\begin{tabularx}{\linewidth}{@{}p{6.4cm}Y@{}}
+\toprule
+\textbf{Field below wireless} & \textbf{Conversion and rendering}\\\midrule
+\code{polling.combined_cap} & Divide by 1,000 to obtain capacity $C$ in Mbit/s.\\
+\code{polling.combined_cap_ideal} & Divide by 1,000 for ideal capacity $I$. The full scale is $S=\max(C,I)$, using $C$ when $I$ is missing.\\
+\code{stats.rx_throughput}, \code{stats.tx_throughput} & Sum once and divide by $10^6$ for traffic $U$ in Mbit/s. The green extent is $C/S$. Orange covers $\min(U,C)/S$ from the bottom.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+The GS title is green for signal at least $-65$ dBm, orange from $-75$ up to $-65$ dBm and red below $-75$ dBm. Gray means unavailable. The printed dBm value and the round-trip time have separate sources.
+\source{\code{ltu.py} (\code{parse_status}, \code{RadioReading}), \code{away_connections_panel.py}.}
+
+\topic{Compatibility, limits and failure responses}
+\subtopic{Legacy snapshot connection}
+The optional direct link accepts one peer on a separately configured TCP listener, default 8765. Each side sends one newline-terminated UTF-8 JSON object approximately every 0.5 seconds. The encoded limit is 16,384 bytes including the newline. Ten seconds without a valid snapshot ends the connection. A process using this port can trigger automatic port selection for a mission listener.
+
+\begin{tabularx}{\linewidth}{@{}p{3.7cm}Y@{}}
+\toprule
+\textbf{Snapshot group} & \textbf{Fields allowed by the receiver}\\\midrule
+Identity and time & \code{protocol} is \code{rocket-gnc-station}, \code{version} is integer 1. \code{name}, \code{mode} and \code{mission} are bounded text. \code{utc} is numeric. \code{sample_age_s} is null or nonnegative.\\
+\code{telemetry} & Null or a summary of \code{t}, \code{sequence}, \code{altitude}, \code{velocity}, \code{latitude}, \code{longitude}, \code{gps_altitude}, \code{gps_fix}, \code{battery}, \code{rssi} and \code{phase}.\\
+\code{pointer}, \code{links} & Pointer flags \code{connected}, \code{tracking}, \code{virtual} and angles \code{azimuth}, \code{elevation}. Link text for \code{telemetry}, \code{pointer} and \code{rocket}.\\
+\code{aprs} & Null or a complete summary of \code{callsign}, \code{latitude}, \code{longitude}, \code{altitude_m} and \code{age_s}.\\
+\bottomrule
+\end{tabularx}
+~\\[1em]
+The legacy stream is display-only and rejects unknown fields. Mission subscriptions, direct messages and media leases use the versioned station service.
+
+\subtopic{Mission service limits and error handling}
+A JSON request is bounded at 64 KiB and a serialized message at 256 KiB. The service permits 16 concurrent WebSocket subscribers. Source ingress and UI delivery each have an 8,192-entry, 16 MiB limit. The per-viewer event queue is bounded at 2 MiB and two seconds. The advertised RF stale and lost thresholds are 2,000 and 10,000 ms. Automatic source selection applies the mission freshness window separately.
+
+HTTP errors carry an \code{error} object with \code{code}, \code{message} and Boolean \code{retryable}. A WebSocket error event carries those three fields directly in its payload. Malformed JSON or a subprotocol error gives 400. An invalid origin or token gives 403. Unknown resources and wrong methods give 404 and 405. Identity and epoch conflicts give 409. Ended sessions can give 410. Size, content type and schema failures give 413, 415 and 422. Capacity errors use 429 with a one-second retry hint. Unsupported services use 501. Transient internal or capture failures can give 503.
+
+An invalid subscription generally closes with 1008, an oversized message with 1009 and a slow subscriber with 1013. The peer loop retries transient disconnects at 0.5, 1, 2, 4 and then 8 seconds, with a random multiplier from 0.8 to 1.2. Thirty healthy seconds reset the backoff. Mission mismatches are rechecked every three seconds.
+\source{\code{station_io.py} (\code{validate_snapshot}), \code{network/runtime.py}, \code{network/protocol.py}.}
+
+\clearpage
+\section{Rocket \texorpdfstring{$\leftrightarrow$}{-} Station protocol}
+\end{document}
