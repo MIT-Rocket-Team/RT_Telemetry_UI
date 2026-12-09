@@ -1,31 +1,31 @@
 # Current implementation status
 
-This is the maintained v0a application in the standalone `RT_Telemetry_UI` repository. [Station modes](V0A_STATION_MODES.md) describes the current interface; [BUILD.md](BUILD.md) defines native package preparation and verification.
+## Base and Away stations
 
-## Implemented
+The station network works independently of the rocket firmware. Use **Missions** on a trusted LAN to publish a mission at Base and join from GS1–GS4. The eight-character code appears beside the mission name. Discovery, manual addresses and full invite links are supported.
 
-- Startup wizard and command-line profile selection for Launch/Away 1–4, Telemetry/Video, Balius/Iris and URRG/custom site; optional remembered setup and explicit forget action.
-- Two-window Launch telemetry, reduced Away telemetry and separate station-specific video workspaces.
-- Legacy telemetry decoding, original command encoders/shortcuts, separate connection/polling, port exclusivity, GPS/servo/power/BMS/recovery readouts, recordings and replay.
-- Exclusive local USB camera assignment, independent capture, per-channel FFmpeg recording and replay; Launch video source selection/promotion UI.
-- Recorded-file replay, portable flights, mission coordinates/presets, settings, nominal OpenRocket/wind simulation, 3D playback and virtual Away pointer rehearsal.
-- Smooth illustrative antenna graphics; compact rocket pose with a fixed-upright azimuth camera and explicit telemetry/reference provenance.
-- Iris-only receive-only uncompressed APRS via external Dire Wolf KISS TCP, one-peer read-only LAN snapshots and truthful Wi-Fi selection/current-connection status.
-- Native Mac and Windows build tooling, universal Mac composition, automated unit/integration tests and packaged runtime verification.
-
-## Protocols or evidence still needed
-
-| Item | Current behavior |
+| Feature | Available now |
 | --- | --- |
-| Launch uplink enable/disable | One Launch telemetry board; disabled firmware-placeholder switch. LIVE rocket commands are locked pending the wire protocol. |
-| Iris Sustainer/Booster selection | Disabled firmware-placeholder board target; no fabricated switch command. Launch's single board shares one target for reception/uplink. |
-| Four-station transport | Launch selects an Away pointer route and video sources. Remote telemetry/video/control transport is not implemented. The one-peer LAN snapshot link does not supply it. |
-| Sensor fusion | No multi-station fusion or gyro-integral attitude reconstruction. Local, remote and simulation sources remain distinct. |
-| Telemetry attitude | Current telemetry fields are gyro integrals, not Euler orientation. Raw readouts remain; the model is neutral and marked ORIENTATION UNAVAILABLE. |
-| Telemetry ignition/deployment | No confirmed motor-burning/parachute fields in the current decoder. Simulation events are available only in explicitly selected reference playback. |
-| New canards/fin tabs | Legacy four-servo values remain available; new actuator feedback needs a verified mapping/protocol. Controlled simulation dynamics are not qualified. |
-| Pointer feedback/stop | No measured pose, acknowledgement, mechanical home or stop opcode. Stopping tracking stops new targets; the last move may continue. |
-| LTU/analog VRX/calls | LTU metrics/management, receiver tuning and interstation calling await interfaces/implementation. |
-| Hardware acceptance | Real USB boards, cameras, pointer mechanics, APRS radio and network equipment still require field checks. Automated tests do not replace those. |
+| Station connections | Telemetry and Video roles report their own status. Network details shows the listening port, including any fallback selected after a conflict. Base can assign station numbers and antenna locations. |
+| Telemetry | Base can display a specific receiver or use Best connection. Observations retain the receiver identity, timing and original data. |
+| Operator messages | Use **Messages** to send text from Base to one or more Away stations. Away can send to Base. Each receiving app confirms delivery. Operators use handheld radios for voice. |
+| Video | Base receives H.264 previews and primary streams over SRT. Double-click an Away thumbnail to promote its channel. |
+| Antenna control | In the main Base telemetry window, select a GS below Diagnostics. **Take control** gives Base control of that antenna. Away can request its return. Control reverts to Away on disconnect or after three seconds without renewal. |
+| Antenna orientation | Virtual pointers report simulated angles. Physical pointers show the last target sent by Away. Hold ends tracking updates. A move already in progress may continue. |
+| LTU-XR | In **Radios…**, assign a management address to each GS. Green shows capacity, orange shows usage, and the GS color and dBm value show signal strength. Station heartbeat RTT measures the application link. |
 
-The original v0 plans, superseded LaTeX report and historical validation archives remain in the former repository. They are not current support claims and are not required to run/build this checkout.
+Other workspaces support local recordings and replay, portable flights, OpenRocket simulation, virtual pointer rehearsal and Iris APRS reception through Dire Wolf. Launch v2 keeps its tabbed layout.
+
+## Remaining work
+
+| Item | Evidence or implementation needed |
+| --- | --- |
+| Base uplink and Iris board selection | Firmware must define the uplink switch and Sustainer/Booster selection. These controls stay disabled. |
+| Attitude and flight events | The serial decoder provides gyro integrals. A measured pose needs a documented orientation source. Ignition, motor burning and parachute deployment need explicit fields. Reference playback uses simulation events. |
+| Canards and fin tabs | The UI can display named feedback. Mapping the four legacy servo readings and enabling individual controls require a verified firmware contract. |
+| Pointer hardware | Measured angles, completion feedback, mechanical homing and a physical stop require support from the pointer board. |
+| Sensor fusion | Best connection selects one receiver. Combining observations requires timing alignment and a validated fusion method. |
+| Radio management | LTU configuration and analog receiver tuning need device interfaces. |
+| Field acceptance | A local rehearsal with Base and four virtual Away pointers covers joining, selection, control handoff and timeout. Physical boards, pointer mechanics, cameras, APRS and the four radio paths still need field checks. |
+
+See the [operator guide](OPERATOR_GUIDE.md) for setup and the [station guide](V0A_STATION_MODES.md) for layouts and hardware assignments.

@@ -2,11 +2,11 @@
 import json
 import ipaddress
 import re
-from collections import Counter
 
 import ifaddr
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QValidator
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
     QDialogButtonBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QMessageBox, QPushButton, QSpinBox, QTableWidget,
@@ -37,6 +37,15 @@ def refresh_source_selector(combo, bridge):
     combo.setToolTip(SOURCE_HELP)
 
 
+class MissionCodeValidator(QValidator):
+    def validate(self, text, position):
+        value = text.strip()
+        if not re.fullmatch(r"[A-Za-z0-9]{0,8}", value):
+            return self.State.Invalid, text, position
+        state = self.State.Acceptable if len(value) == 8 else self.State.Intermediate
+        return state, value.upper(), min(position, len(value))
+
+
 class StationNetworkDialog(QDialog):
     def __init__(self, bridge, parent=None):
         super().__init__(parent)
@@ -52,7 +61,10 @@ class StationNetworkDialog(QDialog):
         main = QVBoxLayout(mission_page)
         self.membership = QLabel()
         self.membership.setTextFormat(Qt.TextFormat.PlainText)
-        main.addWidget(self.membership)
+        self.membership.setWordWrap(True)
+        identity = QHBoxLayout()
+        identity.addWidget(self.membership)
+        main.addLayout(identity)
         self.create_row = QWidget()
         form = QFormLayout(self.create_row)
         self.title = QLineEdit()
@@ -81,8 +93,28 @@ class StationNetworkDialog(QDialog):
         choice = QHBoxLayout()
         choice.addWidget(self.nearby, 1)
         choice.addWidget(self.join)
+        self.join_code = QLineEdit()
+        self.join_code.setValidator(MissionCodeValidator(self.join_code))
+        self.join_code.setAccessibleName("Eight-character mission code")
+        self.join_code.setPlaceholderText("AB12CD34")
+        self.join_code.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.join_code.setFixedWidth(224)
+        self.join_code.setStyleSheet("""
+            QLineEdit { font-family: Menlo, Consolas, monospace; font-size: 21px;
+                font-weight: bold; letter-spacing: 6px; padding: 9px; border-radius: 6px; }
+            QLineEdit:focus { border: 2px solid #52b9ad; }
+        """)
+        self.code_count = QLabel()
+        self.code_count.setObjectName("muted")
+        self.join_code.textChanged.connect(self.clear_invite)
+        self.join_code.returnPressed.connect(self.join_mission)
+        code_row = QHBoxLayout()
+        code_row.addWidget(self.join_code)
+        code_row.addWidget(self.code_count)
+        code_row.addStretch()
+        browse.addRow("Mission code", code_row)
         self.invite = QLineEdit()
-        self.invite.setPlaceholderText("Enter an 8-character code or paste an invite link")
+        self.invite.setPlaceholderText("Paste a full mission invite link")
         self.invite.setMaxLength(4096)
         self.invite.setClearButtonEnabled(True)
         self.lookup = QPushButton("Find mission")
@@ -92,8 +124,8 @@ class StationNetworkDialog(QDialog):
         invite_row = QHBoxLayout()
         invite_row.addWidget(self.invite, 1)
         invite_row.addWidget(self.lookup)
-        browse.addRow("Code or link", invite_row)
         browse.addRow("Nearby missions", choice)
+        browse.addRow("Invite link", invite_row)
         self.invited = None
         self.message = QLabel()
         self.message.setTextFormat(Qt.TextFormat.PlainText)
@@ -105,15 +137,20 @@ class StationNetworkDialog(QDialog):
         self.code = QLabel()
         self.code.setAccessibleName("Mission join code")
         self.code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.code.setObjectName("metric")
+        self.code.setStyleSheet("font-family: Menlo, Consolas, monospace; font-size: 18px; "
+                                "font-weight: bold; letter-spacing: 3px; padding: 5px 9px; "
+                                "border: 1px solid #44958e; border-radius: 5px;")
+        identity.addWidget(self.code)
+        identity.addStretch()
         self.copy_code = QPushButton("Copy code")
+        self.copy_code.setMinimumWidth(110)
         self.copy_code.clicked.connect(self.copy_mission_code)
         self.copy = QPushButton("Copy link")
+        self.copy.setMinimumWidth(110)
         self.copy.setToolTip("Share the full invite with Base addresses for older versions or blocked discovery.")
         self.copy.clicked.connect(self.copy_invite)
         self.leave = QPushButton("Leave mission")
         self.leave.clicked.connect(self.leave_mission)
-        active.addWidget(self.code)
         active.addWidget(self.copy_code)
         active.addWidget(self.copy)
         active.addWidget(self.leave)
@@ -172,7 +209,7 @@ class StationNetworkDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
         outer.addWidget(buttons)
-        self.addresses = self.local_addresses()
+        self._listener = None
         self._rows = []
         self.timer = QTimer(self)
         self.timer.setInterval(500)
@@ -223,6 +260,10 @@ class StationNetworkDialog(QDialog):
         self.copy.setText("Link copied")
 
     def clear_invite(self):
+        field = self.sender()
+        if field.text():
+            other = self.invite if field is self.join_code else self.join_code
+            other.clear()
         self.invited = None
         self.message.clear()
         self.refresh_missions()
@@ -244,7 +285,7 @@ class StationNetworkDialog(QDialog):
         self.refresh_missions()
 
     def matching_missions(self, publications):
-        value = self.invite.text().strip()
+        value = self.join_code.text() or self.invite.text().strip()
         if not value:
             return publications
         if self.invited:
@@ -274,6 +315,7 @@ class StationNetworkDialog(QDialog):
     def refresh_missions(self):
         bridge = self.bridge
         runtime, config = bridge.runtime, bridge.config
+        self.code_count.setText(f"{len(self.join_code.text())} / 8")
         active = bool(runtime.mission_id)
         owner = bool(runtime.published_title)
         base = bridge.window.profile.station == "base"
@@ -284,15 +326,17 @@ class StationNetworkDialog(QDialog):
                                and recent.get("vehicle") == bridge.window.profile.vehicle)
         self.reopen.setText(f"Reopen {recent.get('title', '')}")
         self.browse.setVisible(live and not active)
-        code = mission_code(runtime.mission_id, runtime.node_id) if owner else ""
+        publisher = runtime.node_id if owner else config.get("mission_publisher")
+        code = mission_code(runtime.mission_id, publisher) if active and publisher else ""
         if self.code.text() != code:
             self.code.setText(code)
             self.copy_code.setText("Copy code")
             self.copy.setText("Copy link")
-        self.code.setVisible(owner)
-        for button in (self.copy_code, self.copy):
-            button.setVisible(owner)
-            button.setEnabled(runtime.state == "LISTENING")
+        self.code.setVisible(bool(code))
+        self.copy_code.setVisible(bool(code))
+        self.copy_code.setEnabled(runtime.state == "LISTENING")
+        self.copy.setVisible(owner)
+        self.copy.setEnabled(runtime.state == "LISTENING")
         self.leave.setVisible(active)
         publications = bridge.published_missions()
         if active:
@@ -305,18 +349,18 @@ class StationNetworkDialog(QDialog):
                 status = config.get("receive_source_mode", "live").title()
             self.membership.setText(f"{config.get('mission_title') or runtime.mission_id[:8]} · {status}")
             self.invited = None
+            self.join_code.clear()
             self.invite.clear()
             return
         self.membership.setText("Choose a mission" if live else "Switch to Live to join a Base mission")
         candidates = self.matching_missions(publications)
-        titles = Counter(p["info"]["published_mission_title"] for p in candidates.values())
         options = []
         for key, peer in sorted(candidates.items(), key=lambda kv: (kv[1]["info"]["published_mission_title"], kv[0])):
             info = peer["info"]
             title = info["published_mission_title"]
-            suffix = f" · {mission_code(*key)}" if titles[title] > 1 else ""
+            suffix = f" · {mission_code(*key)}"
             again = " · Last joined" if recent.get("id") == key[0] and recent.get("publisher") == key[1] else ""
-            options.append((f"{title} · {info['vehicle_mode'].title()} · Base {info['role']}{suffix}{again}", key))
+            options.append((f"{title}{suffix} · {info['vehicle_mode'].title()} · Base {info['role']}{again}", key))
         selected = self.nearby.currentData()
         if options != [(self.nearby.itemText(i), self.nearby.itemData(i)) for i in range(self.nearby.count())]:
             self.nearby.clear()
@@ -371,6 +415,12 @@ class StationNetworkDialog(QDialog):
         bridge = self.bridge
         self.refresh_missions()
         info = bridge.runtime.info()
+        listener = (bridge.runtime.boot_id, bridge.runtime.bind_host, bridge.runtime.port)
+        if self._listener != listener:
+            self._listener = listener
+            self.addresses = self.local_addresses()
+            if not self.port.hasFocus():
+                self.port.setValue(bridge.runtime.port)
         self.status.setText(f"{bridge.window.profile.station_label} · {bridge.window.profile.role.title()}\n"
             f"{bridge.summary()}\nThis computer: "
             + ", ".join(self.addresses)

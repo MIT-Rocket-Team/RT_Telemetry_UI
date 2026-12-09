@@ -318,16 +318,18 @@ def test_source_reboot_resets_resume_without_merging_history(runtime_factory):
         restarted.stop()
 
 
-def test_configured_port_collision_is_visible_without_fallback(runtime_factory, tmp_path):
+def test_configured_port_collision_uses_another_listener(runtime_factory, tmp_path):
     source = runtime_factory("away1")
     contender = NetworkRuntime(tmp_path / "collision", StationProfile(station="away2"), MISSION,
         settings={"network_port": source.port, "network_bind_host": "127.0.0.1", "network_discovery": False})
     try:
         contender.start()
-        wait_for(lambda: contender.state == "ERROR")
-        assert contender.local_endpoint is None
-        assert contender.port == source.port
-        assert "failed" in contender.error
+        wait_for(lambda: contender.state == "LISTENING")
+        assert contender.port != source.port
+        assert contender.local_endpoint.endswith(f":{contender.port}")
+        source.add_endpoint(contender.local_endpoint)
+        wait_for(lambda: any(p["synchronized"] and p["info"]["node_id"] == contender.node_id
+                             for p in source.peers_snapshot()))
     finally:
         contender.stop()
 

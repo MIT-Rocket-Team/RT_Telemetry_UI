@@ -50,7 +50,7 @@ The main Base station is LIVE-only. Other workspaces can select their supported 
 
 | Data mode | Input and behavior |
 | --- | --- |
-| LIVE | Physical connections start closed. Base connects one telemetry board for downlink reception/polling. Away stations connect their downlink board, pointer and cameras explicitly. Base selects an Away communication route; the interstation transport and software uplink enable protocol remain pending. |
+| LIVE | Physical connections start closed. Base connects one telemetry board for downlink reception/polling. Away stations connect their downlink board, pointer and cameras explicitly. Join a mission to connect Base and Away applications. Base uplink enable requires firmware support. |
 | REPLAY | A saved flight/session, with playback controls and physical command isolation. |
 
 ## Base station · Launch v2: one display
@@ -63,11 +63,11 @@ The secondary Launch v2 layout keeps the rocket-state badge, key flight metrics 
 - **Network**: USB telemetry connection, uplink and Iris target placeholders, Away links and the manual status link, with APRS available for Iris only.
 - **3D simulation**: the full reference-trajectory renderer and playback controls.
 
-The large antenna illustration is omitted to make room for the flight instruments; route selection remains available. Supporting panels are reached through tabs. This mode shares the main Base station's one local telemetry board, URRG site reference and uplink/remote-control protocol limitations. It has no local antenna pointer.
+Launch v2 keeps the route selector above the tabs. Use the main Base layout for antenna preview and control. Both layouts use one local telemetry board and the same launch-site reference.
 
 ## Base station: main live workspace
 
-The main Base station uses one window without tabs. Telemetry and GPS, rocket pose, power and battery/BMS readouts, command controls and recovery information remain together. The rocket-state badge sits at the top-right beside Settings. Recovery is a compact upper-right panel, with BMS spanning beneath both Batteries and Recovery. Diagnostics occupies the bottom-right corner, and each live plot has its legend beside its title. Beneath the rocket, **Away Station Connections** fills the column width while retaining the former status block's height. Its four tiles form a 2×2 grid: GS1/GS2 above GS3/GS4. The former manual network/APRS controls are not exposed in this workspace; Launch v2 retains its existing controls.
+The main Base station uses one window without tabs. Telemetry and GPS, rocket pose, power and battery/BMS readouts, command controls and recovery information remain together. The rocket-state badge sits at the top-right beside Settings. Recovery is a compact upper-right panel, with BMS spanning beneath both Batteries and Recovery. Diagnostics and the antenna preview share the bottom-right corner, and each live plot has its legend beside its title. Beneath the rocket, **Away Station Connections** fills the column width while retaining the former status block's height. Its four tiles form a 2×2 grid: GS1/GS2 above GS3/GS4. The former manual network/APRS controls are not exposed in this workspace; Launch v2 retains its existing controls.
 
 Window titles identify the station, role and vehicle, for example **Base Station Telemetry (Balius)** or **Away Station 1 (GS1) Video (Iris)**. Opening or saving a flight does not replace this identity with a filename.
 
@@ -77,7 +77,7 @@ Every 2D telemetry graph has **Reset view** and **Fit** at its top-right, in a r
 
 **Activate Controls** names the existing control-activation action. The red **Advance State** control asks for confirmation showing the reported current state and requested next state. Neither action bypasses the board's uplink permission or freshness checks. The telemetry board's software uplink-enable switch remains an unresolved firmware contract, so live command transmission remains unavailable until it is implemented.
 
-The Ethernet / PoE connection and Away 1–4 selector choose the intended communication route. Base has no local physical or virtual antenna pointer, and this workspace omits the antenna illustration. Remote control and feedback await the interstation protocol.
+Under **Diagnostics**, choose GS1–GS4 in **Antenna**. The preview identifies the station, current owner and simulated pose or last physical target. In a live mission, **Take control** locks the selector to that station. Use **Controls…** for the selected antenna and **Return** to hand it back. Away can request control back and retains Hold and Disconnect. The station also regains control after three seconds without renewal.
 
 The workspace omits OpenRocket/reference simulation comparison, recording, flight-file and replay controls, including their menu actions. Its rocket pose, plots, telemetry/GPS and diagnostics follow live reception only. Use the separate **Launch v2** workspace for simulation, recording, saved-flight loading or replay; those features retain their existing behavior there.
 
@@ -135,7 +135,7 @@ Two or three large primary channels sit above all four Away stations. There are 
 
 **Double-click any Away thumbnail** to replace its matching large channel. For example, Away 3 Sustainer Analog replaces only the large Sustainer Analog view. Away 4 Booster Analog replaces only Booster Analog. Digital promotion replaces only Digital. Every other thumbnail stays visible, including lower-quality alternatives. **Use local Digital** returns the large Digital view to Base station's USB receiver; promotion never closes that camera.
 
-The inter-station video connection has not yet been specified or implemented. Remote views therefore start with **Awaiting station link**, not simulated live pictures. Their presentation API already supports quality text, receive age, stale frames and loss of connection. Choosing a thumbnail selects its source even when it has no frame; it does not establish a network connection. The existing telemetry LAN feature does not carry video. Remote pictures injected through the future transport are display-only today; remote recording/replay is not implemented.
+In a shared mission, Base subscribes to Away previews over SRT. Promotion requests a primary stream. The previous feed stays on screen until a decoded frame arrives. Check the source label, frame age and connection state for each feed.
 
 The supplied routing diagrams establish the video and vehicle assignments. The revised station architecture uses four LTU-XR links for Away-to-Base transfer alongside one local telemetry board at Base. That board is connected from the Telemetry workspace; the Video workspace retains its dedicated camera interface. The [Iris diagram](../references/IRIS_STATION_ROUTING.png) adds stage-specific routing, summarized below. The stage names label receiver assignments; the application does not infer a vehicle identity from legacy telemetry packets.
 
@@ -173,8 +173,8 @@ The current station architecture uses the paths below. Earlier supplied block di
 | Digital video receiver → USB camera capture | Digital video channel. |
 | Analog video receiver → USB camera capture | Away-only Analog channel (Sustainer at Iris Away 1–3, Booster at Iris Away 4). A camera selected for one channel is excluded from all other active selectors. |
 | APRS radio audio → computer audio/Dire Wolf → KISS TCP | Iris-only receive-only uncompressed APRS positions from an external Dire Wolf decoder, default `127.0.0.1:8001`. |
-| Base Ethernet / PoE → four LTU-XR links → Away LTU-XR and local WLAN | Away Wi-Fi selection and Base communication-route selection are available. Selecting a network or route does not establish the future application transport. |
-| Existing direct station LAN | Explicit read-only station status/telemetry exchange with one peer, default TCP `8765`. This is not the planned four-Away-station transport. LTU management readings require its equipment protocol. |
+| Base Ethernet / PoE → four LTU-XR links → Away LTU-XR and local WLAN | **Missions** connects telemetry and video apps. **Radios…** maps LTU-XR management addresses to GS1–GS4 for signal and capacity monitoring. |
+| Legacy direct station LAN | Read-only status and telemetry snapshots with one peer, default TCP 8765. |
 
 The Digital/Analog names refer to the rocket-to-ground radio video paths, not to the computer input type: the local computer inputs are USB cameras. The video computer can capture either feed without connecting the telemetry board. Once frames arrive, the recording control can create a video-only recording; the absence of a telemetry board does not prevent this. Live rocket commands remain locked at Base while the software uplink enable protocol is undefined. Downlink reception and polling at Base and Away stations remain independent of this uplink placeholder.
 
@@ -186,7 +186,7 @@ The [source diagram and implementation notes](../references/GROUND_STATION_BOARD
 
 At Away stations, the Wi-Fi panel lets you choose a saved network or type an SSID. **Select Wi-Fi** saves the desired network for this station; it does not join the network. **Refresh** reads current/saved network names from the operating system, and **Open Wi-Fi settings** opens the system controls for securely joining it. The current OS connection is shown separately from the selected SSID, so a saved selection is never presented as a successful connection. Join the Away station's local WLAN before using any data connection. No Wi-Fi password is stored by the monitor.
 
-At Base, the **Communication / Away antenna selection** panel shows the Ethernet / PoE topology and all four LTU-XR paths. Choose **Away station 1–4 antenna pointer** from **Choose an away-station pointer…** to set the desired communication route. Selection does not join a link, send rocket commands, move a pointer or imply live pointer feedback. Link status and signal strength remain unavailable until the bridge management and interstation data protocols are provided. Base has no local physical or virtual pointer controls; its serial connection is for the telemetry board.
+Use **Missions** to publish at Base or join by eight-character code or full invite. **Network details** shows the actual listening port. **Messages** lets Base send text to any selection of Away stations. Away sends to Base. Voice uses handheld radios.
 
 The **Station network** panel keeps network connections separate from the serial boards and USB video. APRS controls and receiver activity are available only for Iris; Balius retains the station LAN link without APRS.
 
@@ -194,7 +194,7 @@ For Iris APRS, run Dire Wolf externally with the radio audio input configured an
 
 The decoder accepts AX.25 UI uncompressed APRS positions (`!`, `=`, `/`, `@`); compressed positions, Mic-E, objects, NMEA and ambiguous positions are not supported. APRS `/A=` altitude is converted from feet to metres, but its datum is not inferred. APRS fixes are read-only recovery information; they do not replace flight telemetry or actuate the antenna. Dire Wolf itself is not bundled or configured by the monitor, and the monitor never transmits APRS.
 
-For a local station link:
+For the legacy one-peer snapshot link, follow these steps.
 
 1. Join both computers to the ground-station AP/LTU network.
 2. On one computer, set the LAN port (default `8765`) and choose **Listen**. The listener binds all local IPv4 interfaces and accepts one peer.
@@ -235,13 +235,13 @@ The compact rocket-pose model and renderer keep telemetry and OpenRocket frames 
 
 A future decoder may also provide an optional `details.flight_status` object with exact Boolean fields `motor_burning`, `motor_ignited` and `parachute_deployed`; missing or non-Boolean values remain unknown. `motor_ignited` records historical ignition and does not by itself indicate a currently burning motor. Only explicit burning/deployment evidence controls telemetry flame/parachute effects. Both objects are internal decoded-data contracts: they introduce no firmware opcode or serial wire support, and the present telemetry decoder supplies neither. Simulation poses instead use the selected OpenRocket frame and its event metadata, preserving unavailable-attitude and path-aligned-illustration labels.
 
-`controller.py` accepts a `board_layout` and vehicle profile. Base creates one local telemetry worker; Away creates downlink/pointer workers. The legacy default preserves the previous combined ground-board API. The Base telemetry worker uses the established downlink connection and polling path. Base live uplink stays unavailable until its software enable protocol is specified; remote pointer actuation separately awaits the station transport. Incoming read-only LAN data cannot enable either. `iris_link_panel.py` presents one shared board target at Base and a downlink target at Away stations, with disabled target-switch controls until the firmware interface is defined.
+`controller.py` accepts a `board_layout` and vehicle profile. Base creates one local telemetry worker; Away creates downlink/pointer workers. The legacy default preserves the previous combined ground-board API. The Base telemetry worker uses the established downlink connection and polling path. Base live uplink stays unavailable until its software enable protocol is specified. The main Base layout uses live station subscriptions for antenna control. `iris_link_panel.py` presents one shared board target at Base and a downlink target at Away stations, with disabled target-switch controls until the firmware interface is defined.
 
 `controller.py` also accepts an immutable `video_channels` tuple. Its per-channel states drive worker lifecycle, reservations, recording and replay; `ui.py` constructs matching local controls from `video_labels`. Unknown/inactive channels are rejected. Existing two-channel defaults and missing-stream-as-Digital recordings remain compatible. `recording.py` and `flight.py` preserve arbitrary channel directories without an archive schema change. Digital-only replay filters inactive channels without deleting their archived assets.
 
-`video_wall.py` uses `StationProfile.away_channels` to validate every remote station/channel combination; unsupported combinations are rejected. It owns presentation and source selection only. A future transport should deliver decoded frames on the Qt GUI thread through `update_remote_frame(station, channel, QPixmap, quality="", received=None)`. Station IDs are `away1`–`away4`; channels are `digital`, `analog`, and Iris-only `analog2`. `received`, when supplied, must be local monotonic receive time. Use `mark_remote_unavailable(...)` on link loss. Five seconds without a fresh frame is labelled stale; quality strings are transport-provided and not inferred from image appearance. `set_local_source(label, live=False)` supplies truthful local file/replay context and avoids falsely ageing paused recordings as a stale live camera. `select_remote(...)` promotes the matching channel, and `select_local_digital()` restores Base USB. `set_local_frame(...)` updates local Digital without overwriting a promoted remote view.
+`video_wall.py` uses `StationProfile.away_channels` to validate every remote station/channel combination; unsupported combinations are rejected. It owns presentation and source selection only. The network receiver delivers decoded frames on the Qt GUI thread through `update_remote_frame(station, channel, QPixmap, quality="", received=None)`. Station IDs are `away1`–`away4`; channels are `digital`, `analog`, and Iris-only `analog2`. `received`, when supplied, must be local monotonic receive time. Use `mark_remote_unavailable(...)` on link loss. Five seconds without a fresh frame is labelled stale; quality strings are transport-provided and not inferred from image appearance. `set_local_source(label, live=False)` supplies truthful local file/replay context and avoids falsely ageing paused recordings as a stale live camera. `select_remote(...)` promotes the matching channel, and `select_local_digital()` restores Base USB. `set_local_frame(...)` updates local Digital without overwriting a promoted remote view.
 
-The wall starts no network workers. It does not subscribe to the existing telemetry LAN protocol, relay frames, record remote frames or claim a live receiver connection. Add the transport and its recording semantics after the station interface is specified. Tests exercise source promotion, stale state, image aspect ratio, channel exclusivity, all three local recordings, profile validation, wizard cancellation and role isolation.
+The network bridge owns the video receiver and its lifecycle. The wall handles source promotion, stale state and aspect ratio. Local USB recordings belong to the station that captured them.
 
 ## Deployment alongside v0
 

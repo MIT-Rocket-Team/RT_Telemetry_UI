@@ -250,6 +250,24 @@ def validate_observation(value):
     return value
 
 
+def validate_pointer_status(pointer):
+    obj(pointer, ("generation", "base", "stamp", "owner", "requested", "tracking", "virtual",
+                  "pose", "sequence", "feedback"))
+    require(isinstance(pointer["generation"], str) and re.fullmatch(r"[0-9a-f]{32}", pointer["generation"]),
+            "Invalid pointer connection ID")
+    uuid_text(pointer["base"], nullable=True)
+    counter(pointer["stamp"])
+    require(pointer["owner"] in ("base", "away"), "Invalid pointer owner")
+    require(all(type(pointer[key]) is bool for key in ("requested", "tracking", "virtual")),
+            "Invalid pointer flags")
+    require(type(pointer["sequence"]) is int and 0 <= pointer["sequence"] < 2**53, "Invalid pointer sequence")
+    require(isinstance(pointer["feedback"], str) and len(pointer["feedback"]) <= 512, "Invalid pointer feedback")
+    pose = pointer["pose"]
+    if pose is not None:
+        require(isinstance(pose, (tuple, list)) and len(pose) == 2
+                and all(type(v) in (float, int) and -360 <= v <= 360 for v in pose), "Invalid pointer pose")
+
+
 def validate_status(value):
     obj(value, ("application", "telemetry_board", "pointer", "video_inputs", "network", "clock"))
     obj(value["application"]); obj(value["network"]); obj(value["clock"])
@@ -260,6 +278,8 @@ def validate_status(value):
             require(item["availability"] in {"unsupported", "disconnected", "connected", "error"}, "Invalid hardware availability")
             counter(item["changed_mono_ms"])
             require(isinstance(item["reason"], str), "Hardware reason must be text")
+            if key == "pointer" and "generation" in item:
+                validate_pointer_status(item)
     require(value["video_inputs"] is None or isinstance(value["video_inputs"], (list, dict)), "Invalid video input status")
     dumps(value)
     return value

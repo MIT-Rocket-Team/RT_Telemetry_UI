@@ -432,7 +432,6 @@ class MainWindow(QMainWindow):
         self.help_menu = help_menu = self.menuBar().addMenu("Help")
         for title, filename in [
             ("Operator guide", "OPERATOR_GUIDE.md"),
-            ("Legacy feature parity and shortcuts", "LEGACY_PARITY.md"),
             ("Implementation status", "IMPLEMENTATION_STATUS.md"),
             ("Wire protocol", "PROTOCOL.md"),
             ("Third-party notices", "THIRD_PARTY_NOTICES.md"),
@@ -1439,7 +1438,7 @@ class MainWindow(QMainWindow):
             else "Set the antenna location in Mission configuration"
         )
         ready = bool(
-            c.pointer_connected
+            c.pointer_connected and not c.pointer_remote
             and m.pointer_site_configured
             and c.reference
             and not c.reference.manifest.get("synthetic")
@@ -1774,7 +1773,7 @@ class MainWindow(QMainWindow):
         c = self.controller
         state, age = c.rocket_link_state(now)
         live_ready = c.ground_connected
-        pointer_ready = c.board_layout != "launch" and c.pointer_connected
+        pointer_ready = c.board_layout != "launch" and c.pointer_connected and not c.pointer_remote
         descriptions = {
             "DISCONNECTED": (
                 "Ground station disconnected",
@@ -1863,7 +1862,8 @@ class MainWindow(QMainWindow):
         self.control_readiness.setStyleSheet(f"color: {COLORS['accent' if live_ready else 'gold']};")
         for control in self.pointer_controls:
             control.setEnabled(pointer_ready and (not c.pointer_pending or c.virtual_pointer is not None))
-            control.setToolTip("" if pointer_ready else "Connect the antenna pointer.")
+            control.setToolTip("Base controls this pointer" if c.pointer_remote else
+                               "" if pointer_ready else "Connect the antenna pointer.")
         self.zero_button.setEnabled(
             pointer_ready and (not c.pointer_pending or c.virtual_pointer is not None)
         )
@@ -1885,7 +1885,7 @@ class MainWindow(QMainWindow):
         self.poll_button.setText("Stop Polling" if c.polling else "Start Polling")
         self.record_button.setEnabled(bool(c.recorder) or (c.mode != "REPLAY" and live_ready))
         self.freeze_gps.setEnabled(
-            c.mode == "LIVE" and c.ground_connected and c.pointer_connected and c.latest is not None
+            c.mode == "LIVE" and c.ground_connected and pointer_ready and c.latest is not None
         )
         self.freeze_gps.setText("Unfreeze GPS" if c.frozen_ground else "Send to AntPtr")
         if c.frozen_ground:

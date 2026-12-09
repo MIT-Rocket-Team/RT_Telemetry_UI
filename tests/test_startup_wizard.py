@@ -55,7 +55,7 @@ def test_wizard_selection_and_back_navigation_keep_station_identity(qtbot):
     assert wizard.choices["station"]["away2"].isChecked()
     wizard.choices["station"]["base"].setChecked(True)
     assert "Local USB inputs: Sustainer Digital." in wizard.summary.text()
-    assert "connection pending" in wizard.summary.text()
+    assert "Join a mission for Away video feeds" in wizard.summary.text()
     assert "Booster Analog" not in wizard.summary.text()
     assert "Base station reference: 18TUN2063730181" in wizard.summary.text()
     wizard.choices["launch_site"]["custom"].setChecked(True)

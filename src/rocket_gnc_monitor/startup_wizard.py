@@ -138,7 +138,7 @@ class StartupWizard(QWizard):
             channels = ", ".join(profile.channel_labels[channel] for channel in profile.local_channels)
             text += f"\nLocal USB inputs: {channels}."
             if profile.station == "base":
-                text += " Away-station feeds: connection pending."
+                text += " Join a mission for Away video feeds."
         else:
             if profile.station == "base":
                 text += "\nOne display · Ethernet / PoE to four LTU-XR links."
@@ -149,7 +149,10 @@ class StartupWizard(QWizard):
             if profile.station == "base":
                 text += "\nOne telemetry board: downlink reception and polling."
                 text += "\nUplink enable: unavailable until the firmware protocol is defined."
-                text += "\nChoose an away antenna pointer; remote control pending."
+                if profile.display_mode == "standard":
+                    text += "\nChoose an away antenna pointer below Diagnostics to preview or take control."
+                else:
+                    text += "\nChoose an away antenna pointer route. Use the main Base layout for control."
             targets = ", ".join(target.title() for target in profile.telemetry_targets)
             text += f"\nTelemetry assignment: {targets}."
             if profile.station == "base" and profile.vehicle == "iris":

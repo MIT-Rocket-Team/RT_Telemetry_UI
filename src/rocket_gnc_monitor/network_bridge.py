@@ -16,6 +16,8 @@ from .network import NetworkRuntime
 from .network.observation import observation_from_sample, observation_to_sample
 from .network.protocol import endpoint, mission_title
 from .domain import finite
+from .pointer_link import AwayPointer, BasePointer
+from .station_messages import StationMessages
 
 
 BEST_CONNECTION = "best"
@@ -131,6 +133,13 @@ class StationNetworkBridge(QObject):
         self.runtime = NetworkRuntime(self.controller.data_dir, self.window.profile,
                                       self.config["mission_id"], settings,
                                       media_session_backend=self.media)
+        self.messages = StationMessages(self)
+        self.base_pointer = self.away_pointer = None
+        if self.window.profile.role == "telemetry" and self._mode == "live":
+            if self.window.profile.station != "base":
+                self.away_pointer = AwayPointer(self)
+            elif self.window.main_base:
+                self.base_pointer = BasePointer(self)
         if self.media:
             self.media.notify = self.runtime.update_streams
             self.media.set_context(self.runtime.info(), self.runtime.boot_monotonic)
@@ -158,6 +167,10 @@ class StationNetworkBridge(QObject):
 
     def stop(self):
         self.controller.network_observation_sink = None
+        if self.base_pointer:
+            self.base_pointer.close()
+        if self.away_pointer:
+            self.away_pointer.reset()
         if self.viewer:
             self.viewer.close()
             self.viewer = None
@@ -397,6 +410,10 @@ class StationNetworkBridge(QObject):
         runtime, c = self.runtime, self.controller
         self.peers = runtime.peers_snapshot()
         now = time.monotonic()
+        if self.base_pointer:
+            self.base_pointer.poll(now)
+        if self.away_pointer:
+            self.away_pointer.poll(now)
         # A bounded UI copy queue is separate from the complete disk archive.
         # Consume every delivered observation for plot history, then snapshots
         # fill initial/reset state. Sequence comparison prevents rollback.
@@ -404,6 +421,11 @@ class StationNetworkBridge(QObject):
                     if p.get("synchronized") and not p.get("conflict") and p["state"] in {"ONLINE", "STALE"}}
         for event in runtime.drain_events(limit=2000):
             peer = eligible.get(event.get("node_id"))
+            if peer and event.get("kind") in ("station.message", "station.receipt"):
+                self.messages.receive(event, peer["info"])
+            if self.away_pointer and event.get("kind") == "pointer.control" and peer:
+                self.away_pointer.receive(event, now)
+                self._last_status = 0
             if event.get("kind") == "telemetry.observation" and peer and event["boot_id"] == peer["info"]["boot_id"]:
                 payload = event["payload"]
                 arrival_age = max(0, int(event["sent_mono_ms"]) - int(payload["timing"]["received_mono_ms"]))
@@ -415,7 +437,7 @@ class StationNetworkBridge(QObject):
             runtime.update_status(dict(
                 application=dict(state="running", source_mode=runtime.source_mode),
                 telemetry_board=self._hardware_status("telemetry") if self.window.profile.role == "telemetry" else None,
-                pointer=self._hardware_status("pointer") if self.window.profile.role == "telemetry" and self.window.profile.station != "base" else None,
+                pointer={**self._hardware_status("pointer"), **self.away_pointer.status()} if self.away_pointer else None,
                 video_inputs=self.media.input_status() if self.media else None,
                 network=dict(ltu_signal_dbm=None, metric="application_round_trip"),
                 clock=dict(quality="unknown", uncertainty_ms=None),

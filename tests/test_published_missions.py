@@ -60,6 +60,7 @@ def test_create_find_by_invite_join_and_leave(qtbot, tmp_path):
         qtbot.waitUntil(lambda: any(p["state"] == "ONLINE" for p in away.peers), timeout=10000)
         ad.refresh()
         assert "Connected to Base" in ad.membership.text()
+        assert ad.code.text() == code and ad.code.isVisible()
         assert away.runtime.mission_id == mission
         assert not away.runtime.info().get("published_mission_title")
         bd.leave_mission()
@@ -106,7 +107,14 @@ def test_invite_never_falls_back_to_an_unrelated_mission(qtbot, tmp_path, monkey
         info = dict(published_mission_title="Same title", role="telem", vehicle_mode="balius")
         publications = {key: {"info": info} for key in keys}
         monkeypatch.setattr(bridge, "published_missions", lambda: publications)
+        code = mission_code(*keys[0])
+        qtbot.keyClicks(dialog.join_code, code[:7].lower())
+        assert dialog.join_code.text() == code[:7] and not dialog.join.isEnabled()
+        qtbot.keyClicks(dialog.join_code, "!" + code[-1].lower() + "X")
+        assert dialog.join_code.text() == code and code in dialog.nearby.currentText()
+        assert dialog.join.isEnabled()
         dialog.invite.setText(mission_code(*keys[1]))
+        assert not dialog.join_code.text()
         assert tuple(dialog.nearby.currentData()) == keys[1]
         assert dialog.join.isEnabled()
         for value in ("ABC", "00000000", "abc1234!", "rtmission://join/invalid"):

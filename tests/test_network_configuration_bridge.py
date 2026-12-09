@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 from rocket_gnc_monitor.network_bridge import network_configuration
 from rocket_gnc_monitor.station_profile import StationProfile
 from rocket_gnc_monitor.station_workspace import StationWindow
+from rocket_gnc_monitor.virtual_pointer import VIRTUAL_POINTER_DEVICE
 
 
 def free_port():
@@ -42,6 +43,73 @@ def linked_windows(qtbot, tmp_path):
         QApplication.instance().station_window = None
     for window in reversed(windows):
         window.close()
+
+
+def test_station_messages_restrict_away_replies_and_confirm_receipt(qtbot, linked_windows):
+    base, away = linked_windows
+    base.workspace_messages.click()
+    dialog = base.messages_dialog
+    qtbot.waitUntil(dialog.boxes["gs1"].isEnabled)
+    assert not dialog.boxes["gs2"].isEnabled()
+    dialog.draft.setText("Confirm <GS1> network check")
+    assert not dialog.send_button.isEnabled()
+    dialog.boxes["gs1"].click()
+    dialog.send_button.click()
+    qtbot.waitUntil(lambda: "Delivered" in dialog.thread.toPlainText())
+    assert "1" in away.workspace_messages.text()
+    away.workspace_messages.click()
+    reply = away.messages_dialog
+    assert not reply.boxes and reply.selected() == {"launch"}
+    assert "Confirm <GS1> network check" in reply.thread.toPlainText()
+    with pytest.raises(ValueError):
+        away.station_network.messages.send({"gs2"}, "Invalid target")
+    reply.draft.setText("Confirmed")
+    reply.send_button.click()
+    qtbot.waitUntil(lambda: "Confirmed" in dialog.thread.toPlainText())
+    qtbot.waitUntil(lambda: "Delivered" in reply.thread.toPlainText())
+    base.station_network.leave_mission()
+    qtbot.waitUntil(lambda: not dialog.thread.toPlainText())
+    assert not dialog.send_button.isEnabled()
+
+
+def test_pointer_handoff_over_live_subscriptions(qtbot, linked_windows):
+    base, away = linked_windows
+    c = away.controller
+    c.connect("pointer", VIRTUAL_POINTER_DEVICE)
+    qtbot.waitUntil(lambda: c.pointer_connected)
+    preview = base.pointer_preview
+    preview.selector.setCurrentIndex(2)
+    assert not preview.take.isEnabled()
+    preview.selector.setCurrentIndex(1)
+    qtbot.waitUntil(preview.take.isEnabled)
+    assert "GS1" in preview.owner.text() and not c.pointer_remote
+    preview.take.click()
+    qtbot.waitUntil(preview.controls.isVisible)
+    qtbot.waitUntil(lambda: not away.point_button.isEnabled())
+    assert c.pointer_remote and not preview.selector.isEnabled()
+    with pytest.raises(ValueError, match="Base controls"):
+        c.jog(5, 0)
+    preview.controls.click()
+    dialog = preview.dialog
+    assert "GS1" in dialog.windowTitle()
+    dialog.azimuth.setValue(35)
+    dialog.elevation.setValue(12)
+    dialog.send.click()
+    qtbot.waitUntil(lambda: base.station_network.base_pointer.pose == [35, 12])
+    assert c.virtual_pointer.pose == (35, 12)
+    assert base.mount.isVisible() and base.mount.azimuth == 35
+    away.request_control.click()
+    qtbot.waitUntil(lambda: "requests control" in preview.owner.text())
+    assert c.pointer_remote
+    preview.release.click()
+    qtbot.waitUntil(lambda: away.point_button.isEnabled() and preview.take.isEnabled())
+    assert not dialog.isVisible() and not c.pointer_remote
+    preview.take.click()
+    qtbot.waitUntil(preview.controls.isVisible)
+    base.station_network.leave_mission()
+    qtbot.waitUntil(lambda: not c.pointer_remote, timeout=5000)
+    qtbot.waitUntil(lambda: not base.mount.isVisible())
+    assert not c.tracking
 
 
 def location(format="mgrs"):

@@ -67,9 +67,9 @@ The validator requires finite scalar-first quaternion components with norm withi
 
 `station_io.py` currently implements Iris-only receive-only uncompressed APRS through KISS TCP and an explicit one-peer LAN snapshot connection for both vehicles. Balius has no APRS controls or active receiver, and its snapshots omit APRS fixes. Snapshots are bounded/versioned/read-only. They remain separate from local telemetry/control; no video, audio or hardware commands traverse this protocol. Wi-Fi selection stores the desired SSID and displays the current OS connection separately; the monitor stores no Wi-Fi password.
 
-`video_wall.py` validates station/channel routing and presents remote slots but starts no network transport. A future transport supplies decoded frames on the GUI thread through `update_remote_frame(station, channel, QPixmap, quality="", received=None)`; `received` is local monotonic receive time. Station IDs are `away1`–`away4`; channel IDs are `digital`, `analog`, `analog2`. Reject unsupported station/channel pairs and call `mark_remote_unavailable` on link loss. Frames age stale after five seconds. Double-click promotion replaces only the matching large channel. Define transport provenance, frame timing and recording semantics before enabling remote feeds.
+`network_bridge.py` owns mission discovery, source selection, station configuration and the video receiver. `network/media_receiver.py` delivers SRT frames to `video_wall.py` on the GUI thread. Each station/channel pair is validated before display. Promotion replaces only the matching large channel.
 
-LTU signal/management, remote pointer actuation, multi-station fusion, analog VRX control and launch-board switch packets need verified interfaces. Add adapters and tests before replacing placeholder status. Source selection does not imply a connected device.
+`pointer_link.py` manages control ownership on live Telemetry subscriptions. `station_messages.py` handles transient text and delivery receipts for both station roles. The main Base dashboard polls configured LTU-XR addresses for capacity, usage and RSSI. Analog receiver tuning and board switch packets still need device interfaces.
 
 ## Tests and build ownership
 

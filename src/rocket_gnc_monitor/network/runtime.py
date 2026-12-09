@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import errno
 import ipaddress
 import json
 import logging
@@ -202,6 +203,8 @@ class NetworkRuntime:
             "supported_event_kinds": list(EVENT_KINDS),
             "clock": {"quality": "unknown", "uncertainty_ms": None},
             "capabilities": {"telemetry": self.role == "telem", "pointer_status": self.role == "telem" and self.station != "launch",
+                             "pointer_control": self.role == "telem" and self.source_mode == "live",
+                             "station_messages": self.source_mode == "live",
                              "video": self.media_session_backend is not None, "remote_commands": False,
                              "uplink_enable": False, "target_switch": False,
                              "station_configuration": self.station != "launch" and self.source_mode == "live"},
@@ -352,6 +355,25 @@ class NetworkRuntime:
     def update_status(self, value):
         return self._submit(self._replace_status, _copy(validate_status(value)))
 
+    def send_direct(self, kind, payload):
+        """Deliver only to the addressed station subscription, outside the replay journal."""
+        if not self.mission_id or self.source_mode != "live":
+            return False
+        if (self.station == "launch") == (payload["station"] == "launch"):
+            return False
+        if kind == "pointer.control":
+            if self.station != "launch" or self.role != "telem":
+                return False
+        elif kind not in ("station.message", "station.receipt"):
+            return False
+        return self._submit(self._send_direct, kind, _copy(payload))
+
+    def _send_direct(self, kind, payload):
+        target = (payload["node"], payload["boot"])
+        for subscriber in self._subscribers:
+            if subscriber.identity == target:
+                subscriber.offer(self._envelope(kind, payload))
+
     def update_streams(self, value):
         require(isinstance(value, list), "Stream manifest must be an array")
         return self._submit(self._replace_streams, _copy({"streams": value})["streams"])
@@ -426,9 +448,18 @@ class NetworkRuntime:
         runner = web.AppRunner(self._application(), access_log=None)
         try:
             await runner.setup()
-            site = web.TCPSite(runner, self.bind_host, self.port)
-            await site.start()
-            self.port = site._server.sockets[0].getsockname()[1]
+            # Bind directly so a second station cannot claim a port between a probe and startup.
+            for port in dict.fromkeys((self.port, 8755, 8765, 0)):
+                site = web.TCPSite(runner, self.bind_host, port)
+                try:
+                    await site.start()
+                except OSError as exc:
+                    await site.stop()
+                    if port == 0 or exc.errno != errno.EADDRINUSE:
+                        raise
+                    continue
+                self.port = site._server.sockets[0].getsockname()[1]
+                break
             host = "::1" if ":" in self.bind_host else "127.0.0.1" if self.bind_host == "0.0.0.0" else self.bind_host
             self.local_endpoint = f"http://[{host}]:{self.port}" if ":" in host else f"http://{host}:{self.port}"
             self.state = "LISTENING"
@@ -605,6 +636,7 @@ class NetworkRuntime:
             require(self.mission_id is not None and subscribe["mission_id"] == self.mission_id == request_value["mission_id"], "Mission identity mismatch")
             require(isinstance(subscribe["accept_source_modes"], list) and self.source_mode in subscribe["accept_source_modes"], "Source mode is not accepted")
             client_identity = (request_value["node_id"], request_value["boot_id"])
+            out.identity = client_identity
             port = subscribe.get("listener_port")
             if self.published_title and port is not None and request.remote:
                 require(type(port) is int and 1 <= port <= 65535, "Invalid station listener port")
@@ -893,7 +925,16 @@ class NetworkRuntime:
                 kind, payload = event["kind"], event["payload"]
                 require(kind not in EVENT_KINDS or event["event_seq"] is not None, "Retained event requires a sequence")
                 peer["_last_seen"] = time.monotonic()
-                if kind == "heartbeat":
+                if kind in ("pointer.control", "station.message", "station.receipt"):
+                    require(event["event_seq"] is None, "Direct messages cannot be replayed")
+                    if (peer["synchronized"] and self.source_mode == info["source_mode"] == "live"
+                            and (self.station == "launch") != (info["station"] == "launch")
+                            and (kind != "pointer.control" or
+                                 (self.role == info["role"] == "telem" and info["station"] == "launch"))
+                            and payload.get("boot") == self.boot_id
+                            and payload.get("node") == self.node_id and payload.get("station") == self.station):
+                        self._ui_event(event, address)
+                elif kind == "heartbeat":
                     counter(payload.get("counter"))
                     peer["_heartbeat_received"] = time.monotonic()
                     peer["rtt_ms"] = payload.get("rtt_ms")
@@ -917,7 +958,8 @@ class NetworkRuntime:
                     for observation in payload["latest"]:
                         validate_observation(observation)
                         latest.append(self._received_observation(observation, event))
-                    peer.update(status=payload["status"], latest=latest, streams=payload["streams"])
+                    peer.update(status=payload["status"], latest=latest, streams=payload["streams"],
+                                _status_received=time.monotonic())
                     peer["cursor"] = {"boot_id": info["boot_id"], "after_event_seq": str(barrier)}
                     self._archive.event("snapshot", event)
                     self._ui_event(event, address)
@@ -944,6 +986,7 @@ class NetworkRuntime:
                         peer["latest"] = [p for p in peer["latest"] if p["vehicle"]["id"] != payload["vehicle"]["id"]] + [received]
                     elif kind == "status.changed":
                         peer["status"] = validate_status(payload)
+                        peer["_status_received"] = time.monotonic()
                     elif kind == "streams.changed":
                         require(isinstance(payload.get("streams"), list), "Invalid stream manifest")
                         peer["streams"] = payload["streams"]

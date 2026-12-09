@@ -14,7 +14,7 @@ import uuid
 from PySide6.QtCore import QObject, QTimer, Signal
 from .domain import Mission, target_position, to_enu, finite
 from .devices import SerialWorker, serial_device_key
-from .protocol import pointer_packet
+from .protocol import pointer_packet, validate_route
 from .tracking_policy import tracking_target
 from .recording import SessionReader, SessionRecorder
 from .trajectory import Trajectory, SimulationJob
@@ -67,6 +67,8 @@ class Controller(QObject):
             serial_labels = {"telemetry": "Telemetry board"}
         self._serial_labels = MappingProxyType(serial_labels)
         self._selected_away_station = None
+        self.pointer_remote = False
+        self._base_input = False
         channels = tuple(DEFAULT_VIDEO_CHANNELS if video_channels is None else video_channels)
         registry = VIDEO_STREAMS if video_registry is None else video_registry
         if (not channels and video_registry is None) or any(channel not in registry for channel in channels):
@@ -255,7 +257,7 @@ class Controller(QObject):
         return self._selected_away_station
 
     def select_away_station(self, station):
-        """Select a future remote route without opening a connection or sending data."""
+        """Select an Away preview independently of control ownership."""
         if self.board_layout != "launch":
             raise ValueError("Remote antenna-pointer selection belongs to the launch station")
         if station is not None and (not isinstance(station, str) or station not in {"away1", "away2", "away3", "away4"}):
@@ -272,7 +274,7 @@ class Controller(QObject):
         self.mission.pointer_calibrated = False
         self.frozen_ground = None
         self.pointer_status = self.remote_pointer_status
-        self.log("Remote antenna pointer selected", {"station": station, "transport_configured": False})
+        self.log("Remote antenna pointer selected", {"station": station})
         self.changed.emit()
 
     @property
@@ -337,6 +339,7 @@ class Controller(QObject):
         )
 
     def prepare_virtual_flight(self):
+        self._check_pointer_owner()
         if self.board_layout == "launch":
             raise ValueError("The launch station has no local antenna pointer")
         if not self.pointer_connected or not self.virtual_pointer:
@@ -474,6 +477,7 @@ class Controller(QObject):
         if role == self.command_role:
             self.rocket_commands.clear()
         if role == "pointer":
+            self.pointer_remote = False
             self.tracking = False
             self.virtual_flight = self.virtual_context = None
             self.pointer_pending = self.pointer_sent = None
@@ -585,7 +589,37 @@ class Controller(QObject):
         self.time_aligned = True
         self.log("Flight time manually aligned", {"flight_zero": self.flight_zero})
 
+    def _check_pointer_owner(self):
+        if self.pointer_remote and not self._base_input:
+            raise ValueError("Base controls this antenna. Request control back to move it locally.")
+
+    def base_pointer_action(self, action, angles=None):
+        """Run a validated Base request on the Away controller's Qt thread."""
+        if not self.pointer_remote or self.mode != "LIVE" or not self.pointer_connected:
+            raise ValueError("Base control is inactive")
+        self._base_input = True
+        try:
+            if action == "hold":
+                self.hold("Base hold")
+            elif action == "track":
+                self.start_tracking()
+            elif action == "zero":
+                self.hold("Base zero")
+                self.reference_zero()
+            elif action == "point":
+                if not isinstance(angles, list) or len(angles) != 2 or not all(finite(x) for x in angles):
+                    raise ValueError("Enter finite azimuth and elevation angles")
+                previous = self.virtual_pointer.pose if self.virtual_pointer else self.pointer_sent
+                validate_route(previous, angles, self.mission)
+                self.hold("Base manual control")
+                self.manual_point(*angles)
+            else:
+                raise ValueError("Unknown pointer action")
+        finally:
+            self._base_input = False
+
     def dispatch_pointer(self, packet, angles, command):
+        self._check_pointer_owner()
         if self.mode == "REPLAY":
             raise ValueError("Replay cannot transmit pointer commands")
         if self.mode == "LIVE" and self.board_layout == "launch":
@@ -648,6 +682,7 @@ class Controller(QObject):
         self.log("Ground GPS fixed for antenna pointer", self.frozen_ground)
 
     def point(self, azimuth, elevation):
+        self._check_pointer_owner()
         if self.mode == "LIVE" and self.board_layout == "launch":
             raise ValueError("Remote antenna-pointer transport not configured")
         packet = pointer_packet(azimuth, elevation)
@@ -655,6 +690,7 @@ class Controller(QObject):
         self.dispatch_pointer(packet, (azimuth, elevation), "manual azimuth/elevation")
 
     def reference_zero(self):
+        self._check_pointer_owner()
         if self.virtual_pointer:
             self.hold("Virtual ZERO")
         self.dispatch_pointer(pointer_packet(opcode=5), (0.0, 0.0), "ZERO")
@@ -678,6 +714,7 @@ class Controller(QObject):
         self.log(self.pointer_status)
 
     def jog(self, azimuth_delta=0, elevation_delta=0):
+        self._check_pointer_owner()
         if self.virtual_pointer:
             self.hold("Virtual manual movement")
         # These are the same firmware opcodes used by pointer.py in the old UI.
@@ -693,11 +730,13 @@ class Controller(QObject):
         self.dispatch_pointer(pointer_packet(opcode=opcode), angles, name)
 
     def manual_point(self, azimuth, elevation):
+        self._check_pointer_owner()
         if self.virtual_pointer:
             self.hold("Virtual manual movement")
         self.point(azimuth, elevation)
 
     def start_tracking(self):
+        self._check_pointer_owner()
         if self.mode == "LIVE" and self.board_layout == "launch":
             raise ValueError("Remote antenna-pointer transport not configured")
         if self.virtual_pointer:
@@ -1169,7 +1208,13 @@ class Controller(QObject):
             try:
                 target = self.tracking_target()
                 if not self.pointer_pending:
-                    self.point(*target)
+                    if self.pointer_remote:
+                        validate_route(self.pointer_sent, target, self.mission)
+                    self._base_input = self.pointer_remote
+                    try:
+                        self.point(*target)
+                    finally:
+                        self._base_input = False
             except (ValueError, queue.Full) as exc:
                 self.hold(str(exc))
         for stream, state in self.video_streams.items():

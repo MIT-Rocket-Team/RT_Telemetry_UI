@@ -754,7 +754,7 @@ wheels = [
 
 [[package]]
 name = "rocket-gnc-monitor-v0a"
-version = "1.2.0b2"
+version = "1.2.0b3"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },

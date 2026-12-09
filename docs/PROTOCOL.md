@@ -4,7 +4,7 @@
 
 The application implements the supplied *Ground Station Network Requirements & Protocol*, revision 0.1, with UI names updated to Base Station. Wire station IDs remain `launch`, `gs1`–`gs4`; roles are `telem` and `video`. Each installation has a persistent UUID, each service start/reconfiguration a new boot UUID, and each operator-joined mission an explicit UUID. Bonjour advertises `_rt-gs._tcp.local.`; manual HTTP endpoints undergo the same identity checks. Discovery is permitted before mission selection, but mission observations/subscriptions are not.
 
-`network/protocol.py` defines bounded JSON validation and canonical observations. `runtime.py` owns one asyncio loop on a worker thread and serves `/api/v1/info`, `/status`, `/telemetry/latest`, `/streams`, `/events` and video-session endpoints on port 8766. WebSocket subprotocol is `rt-gs.v1`; snapshot/resume barriers, journal watermarks and immutable event fingerprints prevent silent gaps or conflicting duplicates. The retained journal is bounded by 30 seconds and 16 MiB; slow clients close with 1013 instead of blocking acquisition. Original accepted frames enter a separate bounded disk archive before UI delivery. Explicit loss/error records expose archive, ingress and display-queue overflow.
+`network/protocol.py` defines bounded JSON validation and canonical observations. `runtime.py` owns one asyncio loop on a worker thread and serves `/api/v1/info`, `/status`, `/telemetry/latest`, `/streams`, `/events` and video-session endpoints on the configured port (default 8766). Address conflicts trigger attempts on 8755, 8765 and then an OS-assigned port. Discovery, invites and reverse subscriptions use the bound port. WebSocket subprotocol is `rt-gs.v1`; snapshot/resume barriers, journal watermarks and immutable event fingerprints prevent silent gaps or conflicting duplicates. The retained journal is bounded by 30 seconds and 16 MiB; slow clients close with 1013 instead of blocking acquisition. Original accepted frames enter a separate bounded disk archive before UI delivery. Explicit loss/error records expose archive, ingress and display-queue overflow.
 
 Network observations preserve full original bytes/hash, receiver connection ID, per-boot observation counter, canonical values and complete native fields. No device boot ID is invented from a decoder reset; receiver trailers remain identified as lacking an independent checksum. Balius state codes use the provisional user-specified 0–4 sequence (Ground Testing, Preflight, Flight, Apogee, Low Battery). Iris vehicle attribution remains unknown until packet identity or a qualified switch acknowledgement establishes it. Gyro integrals are not converted into attitude. Motor/parachute values remain unknown without evidence. Remote display history is separate from `Controller.latest/history`; it cannot enable local controls or refresh local link/pointing state.
 
@@ -15,6 +15,13 @@ Video uses one owned USB capture, shared preview/main H.264 encoders, MPEG-TS an
 The user's remote station-assignment/location requirement adds `GET/PATCH /api/v1/configuration`; this is a version-1 extension, not a rocket command endpoint. PATCH identifies the client node/boot, expected target node/boot, mission and idempotent request UUID. Only a known live Base peer in the same mission/vehicle can configure a live Away application. The bounded payload contains a GS1–GS4 assignment and/or canonical latitude/longitude/WGS84 ellipsoid altitude, retaining MGRS/Plus Code entry provenance. Invalid, mismatched or stale identities are rejected.
 
 PATCH returns 202 with a durable queued ticket. `GET /configuration?request_id=UUID` reports applied/failed, including the applied configuration. Qt applies the change on its own thread. The result is persisted before a station-number change restarts the local view/service, so an acknowledgement can be recovered after reconnection without applying twice. The ledger retains at most 128 requests for one hour. A location-only update holds pointer tracking. This trusted local-network configuration channel is not a cryptographic authentication system. `POST /commands` remains 501; uplink/target-switch firmware remains undefined.
+
+### Direct station messages
+
+On a trusted LAN, live applications exchange transient WebSocket events addressed to a specific mission, station, node and boot. Direct events have a null event sequence and bypass the replay journal. Each side subscribes to the other. The publisher uses the joining station’s advertised listener port to establish the return path.
+
+- With the `station_messages` capability, Base sends `station.message` to selected Away apps. Away can send only to Base. Each copy includes a unique message ID and up to 280 printable characters. The receiver deduplicates recent copies and returns `station.receipt` with the same ID.
+- With `pointer_control`, live telemetry peers exchange `pointer.control` and pointer status. Away owns the device, reports its connection generation, owner, angles, tracking state and return request, and checks the Base boot, increasing sequence and echoed Away timestamp. A new connection or ownership return invalidates the generation. Base renews control every 750 ms. Away ends tracking and returns to local control after three seconds without renewal. The reported action sequence confirms application handling only.
 
 ## Serial protocol
 
@@ -64,8 +71,6 @@ Ground serial is bidirectional. The 16-byte packet is `AA`, eleven zero/reserved
 | 16 | BMS protections bool (legacy API; original UI read-only) |
 
 Polling is separate from connecting, as in the original UI. Ground read timeout is 1 second and pointer timeout is 0.1 second; DTR/RTS use pyserial defaults. Ground writes wake the reader and work while polling is stopped. Commands are never retried automatically. Transports are independently closed and cannot share a port.
-
-See [feature parity](LEGACY_PARITY.md) for captured reference vectors and CSV compatibility details.
 
 ## Station board roles and firmware placeholders
 

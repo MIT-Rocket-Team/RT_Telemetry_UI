@@ -188,20 +188,44 @@ class StationWindow(InstrumentWindow):
         self.mission_lobby.show()
         self.mission_lobby.raise_()
 
-    def open_station_network(self):
+    def ensure_station_network(self):
         if self.station_network is None:
             from .network_bridge import StationNetworkBridge, network_configuration
             self.station_network = StationNetworkBridge(self, network_configuration(self.controller.data_dir))
             self.station_network.changed.connect(self.refresh_network_status)
+
+    def open_station_network(self):
+        self.ensure_station_network()
         from .network_ui import StationNetworkDialog
         dialog = StationNetworkDialog(self.station_network, self)
         dialog.exec()
 
+    def open_messages(self):
+        from .station_messages import MessagesDialog
+        self.ensure_station_network()
+        if self.messages_dialog is None:
+            self.messages_dialog = MessagesDialog(self.station_network, self)
+        self.messages_dialog.refresh()
+        self.messages_dialog.showNormal()
+        self.messages_dialog.raise_()
+        self.messages_dialog.activateWindow()
+        self.messages_dialog.draft.setFocus()
+
     def refresh_network_status(self):
+        if self.main_base:
+            self.pointer_preview.refresh()
+        elif self.profile.layout == "away":
+            self.refresh_away_owner()
         if not self.station_network:
             self.workspace_network.setText("Missions…")
             return
         runtime = self.station_network.runtime
+        if self.messages_dialog and self.messages_dialog.isVisible():
+            self.messages_dialog.refresh()
+        unread = self.station_network.messages.unread
+        self.workspace_messages.setText(f"Messages · {unread}" if unread else "Messages")
+        if bool(unread) != bool(self.workspace_messages.styleSheet()):
+            self.workspace_messages.setStyleSheet("color: #091715; background: #79d4c8;" if unread else "")
         count = sum(p["state"] == "ONLINE" and not p.get("conflict") for p in self.station_network.peers)
         self.workspace_network.setText(f"Missions · {count}" if runtime.mission_id else "Missions…")
         self.workspace_network.setToolTip(self.station_network.summary())
@@ -210,10 +234,7 @@ class StationWindow(InstrumentWindow):
             refresh_source_selector(self.telemetry_source, self.station_network)
 
     def select_telemetry_source(self):
-        if self.station_network is None:
-            from .network_bridge import StationNetworkBridge, network_configuration
-            self.station_network = StationNetworkBridge(self, network_configuration(self.controller.data_dir))
-            self.station_network.changed.connect(self.refresh_network_status)
+        self.ensure_station_network()
         self.station_network.select_source(self.telemetry_source.currentData())
         self.last_ui = self.last_table = 0
         self.refresh()
@@ -276,14 +297,17 @@ class StationWindow(InstrumentWindow):
             widget.show()
         self.workspace_settings = button("Settings…", self.open_settings)
         self.workspace_network = button("Missions…", self.open_station_network)
+        self.messages_dialog = None
+        self.workspace_messages = button("Messages", self.open_messages)
         heading.addWidget(self.workspace_network)
+        heading.addWidget(self.workspace_messages)
         heading.addWidget(self.workspace_settings)
         if self.profile.station == 'base' and self.profile.role == 'video':
             self.broadcast_button = button('Broadcast…', self.open_broadcast)
             heading.addWidget(self.broadcast_button)
         outer.addLayout(heading)
         if self.launch_station:
-            self.launch_network_notice = label("LAUNCH NETWORK · Ethernet / PoE → four LTU-XR links → Away stations 1–4 · data transport pending", "eyebrow")
+            self.launch_network_notice = label("STATION NETWORK · Ethernet / PoE · LTU-XR links to GS1–GS4", "eyebrow")
             self.launch_network_notice.setWordWrap(True)
             outer.addWidget(self.launch_network_notice)
         elif self.profile_locked:
@@ -422,6 +446,8 @@ class StationWindow(InstrumentWindow):
                     action.setVisible(False)
         view_menu.addAction("Arrange station displays", self.arrange_displays)
         view_menu.addAction("Missions…", self.open_station_network)
+        mission_menu = next(a.menu() for a in self.menuBar().actions() if a.text() == "Mission")
+        mission_menu.addAction("Messages…", self.open_messages)
         if self.profile.station == 'base' and self.profile.role == 'video':
             self.broadcast_action = view_menu.addAction("Broadcast controls…", self.open_broadcast)
             self.broadcast_action.setShortcut("Ctrl+Shift+B")
@@ -470,6 +496,8 @@ class StationWindow(InstrumentWindow):
         heading.addLayout(controls, 1)
         heading.addWidget(self.workspace_network)
         self.workspace_network.show()
+        heading.addWidget(self.workspace_messages)
+        self.workspace_messages.show()
         heading.addWidget(self.workspace_settings)
         self.workspace_settings.show()
         heading.addWidget(self.rocket_state_badge)
@@ -479,11 +507,7 @@ class StationWindow(InstrumentWindow):
         outer.removeWidget(self.health)
         self.health.setMinimumWidth(0)
         self.health.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.health.setWordWrap(True)
-        self.launch_links.selector.setMaximumWidth(280)
-        identity.insertWidget(3, label("ANTENNA ROUTE", "eyebrow"))
-        identity.insertWidget(4, self.launch_links.selector)
-        self.launch_links.selector.show()
+        self.health.setWordWrap(False)
         from .network_bridge import BEST_CONNECTION
         from .network_ui import SOURCE_HELP
         self.telemetry_source = ComboBox()
@@ -493,7 +517,8 @@ class StationWindow(InstrumentWindow):
         self.telemetry_source.addItem("Local telemetry board", None)
         self.telemetry_source.addItem("Best connection", BEST_CONNECTION)
         self.telemetry_source.currentIndexChanged.connect(self.select_telemetry_source)
-        controls.addLayout(row(label("TELEMETRY SOURCE", "eyebrow"), self.telemetry_source, stretch=True))
+        identity.addWidget(label("TELEMETRY SOURCE", "eyebrow"))
+        identity.addWidget(self.telemetry_source)
         self.usb_strip.layout().addWidget(self.health, 1)
 
         # Replace only this mode's legacy table; other workspaces retain theirs.
@@ -502,6 +527,9 @@ class StationWindow(InstrumentWindow):
         self.cards["servos"].layout().itemAt(0).widget().setText("CANARDS/TABS")
         self.canard_panel = CanardTable(self.controller, self.guard)
         self.attach(self.cards["servos"].layout(), self.canard_panel, 1)
+        # Use the note's wrapped height at the actual column width.
+        servos = self.cards["servos"]
+        servos.setSizePolicy(servos.sizePolicy().horizontalPolicy(), QSizePolicy.Policy.Ignored)
         self.attitude.source.setCurrentIndex(0)
         self.attitude.source.removeItem(self.attitude.source.findData("openrocket"))
         self.attitude.source.hide()
@@ -536,6 +564,7 @@ class StationWindow(InstrumentWindow):
         for pane in (self.details, self.log_view, self.timeline):
             pane.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         diagnostics = self.cards["diagnostics"].layout()
+        diagnostics.setSpacing(3)
         title = diagnostics.takeAt(0).widget()
         alerts = diagnostics.takeAt(0).layout()
         stats = diagnostics.takeAt(0).widget()
@@ -554,6 +583,18 @@ class StationWindow(InstrumentWindow):
             reading.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             diagnostics.addWidget(reading)
         diagnostics.addLayout(panes, 1)
+        from .pointer_panel import PointerPreview
+
+        self.pointer_preview = PointerPreview(self)
+        self.right_stack = QWidget()
+        right = QVBoxLayout(self.right_stack)
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(7)
+        right.addWidget(self.cards["diagnostics"], 1)
+        right.addWidget(self.pointer_preview, 1)
+        panes.setSpacing(3)
+        for pane in (self.details, self.log_view, self.timeline):
+            pane.setMinimumHeight(32)
 
         # Remote station metrics have their own display adapter. The legacy
         # manual peer widget remains available in the other workspaces.
@@ -597,6 +638,9 @@ class StationWindow(InstrumentWindow):
     def place_main_base_cards(self):
         self.companion.hide()
         self.flight_grid.addWidget(self.main_left_column, 0, 0, 4, 1)
+        self.flight_grid.addWidget(self.right_stack, 3, 4)
+        self.right_stack.show()
+        self.cards["diagnostics"].show()
         for widget in (self.main_left_column, self.cards["attitude"], self.cards["network"]):
             widget.show()
         for args in (
@@ -604,14 +648,14 @@ class StationWindow(InstrumentWindow):
             ("servos", 0, 2, 2, 1), ("power", 2, 2),
             ("commands", 0, 3), ("cells", 1, 3), ("bms", 2, 3, 1, 2),
             ("recovery", 0, 4, 2, 1),
-            ("live_plots", 3, 1, 1, 3), ("diagnostics", 3, 4),
+            ("live_plots", 3, 1, 1, 3),
         ):
             self.place(self.flight_grid, *args)
         for i, weight in enumerate((20, 19, 21, 19, 21)):
             self.flight_grid.setColumnStretch(i, weight)
         for i, weight in enumerate((0, 0, 0, 1)):
             self.flight_grid.setRowStretch(i, weight)
-        self.flight_grid.setRowMinimumHeight(3, 210)
+        self.flight_grid.setRowMinimumHeight(3, 245)
         self.flight_3d_dialog.timer.stop()
 
     def build_base_station_tabs(self, outer):
@@ -633,7 +677,7 @@ class StationWindow(InstrumentWindow):
         self.base_route.setAccessibleName("Base station away antenna route")
         self.base_route.currentIndexChanged.connect(self.launch_links.selector.setCurrentIndex)
         route = row(label("COMMUNICATION ROUTE", "eyebrow"), self.base_route)
-        route.addWidget(label("Ethernet / PoE · 4 × LTU-XR · transport pending", "muted"), 1)
+        route.addWidget(label("Ethernet / PoE · 4 × LTU-XR · Open Missions to connect", "muted"), 1)
         outer.insertLayout(1, route)
 
         # Two compact rows leave room for a large state badge on a laptop display.
@@ -806,6 +850,11 @@ class StationWindow(InstrumentWindow):
             return
         self.attach(layout, self.pointer_sent)
         layout = self.card("pointing", "POINTING / control & rehearsal")
+        if self.profile.layout == "away":
+            self.pointer_owner = label("", "section")
+            self.request_control = button("Request control back", self.request_pointer_return)
+            layout.addLayout(row(self.pointer_owner, self.request_control))
+            self.request_control.hide()
         layout.addLayout(row(self.pointer_pose, self.virtual_connect))
         layout.addLayout(
             row(label("Azimuth °"), self.azimuth, label("Elevation °"), self.elevation, self.point_button)
@@ -831,6 +880,23 @@ class StationWindow(InstrumentWindow):
             w.show()
         self.attach(layout, self.virtual_panel)
         layout.addStretch()
+
+    def request_pointer_return(self):
+        if self.station_network and self.station_network.away_pointer:
+            self.station_network.away_pointer.request_return()
+            self.refresh_away_owner()
+
+    def refresh_away_owner(self):
+        link = self.station_network.away_pointer if self.station_network else None
+        remote = self.controller.pointer_remote
+        name = f"GS{self.profile.station[-1]}"
+        self.pointer_owner.setText(f"{name} antenna · {'Base' if remote else 'Away'} control")
+        self.pointer_owner.setStyleSheet(f"color: {COLORS['gold' if remote else 'accent']};")
+        self.request_control.setVisible(remote)
+        self.request_control.setEnabled(bool(link and not link.requested))
+        self.request_control.setText("Return requested" if link and link.requested else "Request control back")
+        if remote:
+            self.pointer_pose.setText("BASE TRACKING" if self.controller.tracking else "BASE CONTROL")
 
     def build_system_cards(self):
         for stream, title in self.controller.video_labels.items():
@@ -989,7 +1055,7 @@ class StationWindow(InstrumentWindow):
         if self.launch_station:
             self.network_panel.topology.setText(
                 f"{self.profile.station_label}: Ethernet / PoE to four LTU-XR links.\n"
-                "This manual peer link is read-only; operational station transport is pending."
+                "Use Missions for live station connections. This panel displays one peer's snapshots."
             )
             self.network_panel.topology.setToolTip("The existing manual status link does not enable uplink, remote pointer control or video relay.")
         if self.profile_locked:
@@ -1360,23 +1426,26 @@ class StationWindow(InstrumentWindow):
                 previous = self.base_route.blockSignals(True)
                 self.base_route.setCurrentIndex(max(0, self.base_route.findData(selected)))
                 self.base_route.blockSignals(previous)
-            self.remote_pointer_caption.setText(
-                f"Away station {selected[-1]} · illustration only · remote pose unavailable"
-                if selected else "Select an away pointer · pose unavailable"
-            )
-            self.mount.setVisible(selected is not None)
-            local_status = " / ".join(self.connection_tiles[k].text().replace("● ", "") for k in ("ground", "rocket"))
-            self.health.setText("LOCAL TELEMETRY · " + local_status + "   /   AWAY NETWORK · four links · transport pending")
             if self.main_base:
-                self.health.setText(local_status + " · UPLINK UNKNOWN · AWAY TRANSPORT PENDING"
-                                    + (" · IRIS TARGET UNKNOWN" if self.iris_links is not None else ""))
+                self.pointer_preview.refresh()
+            else:
+                self.remote_pointer_caption.setText(
+                    f"Away station {selected[-1]} · illustration only · remote pose unavailable"
+                    if selected else "Select an away pointer · pose unavailable"
+                )
+                self.mount.setVisible(selected is not None)
+            local_status = " / ".join(self.connection_tiles[k].text().replace("● ", "") for k in ("ground", "rocket"))
+            network = self.station_network.summary() if self.station_network else "Network off"
+            self.health.setText("LOCAL TELEMETRY · " + local_status + "   /   " + network)
+            if self.main_base:
+                self.health.setText("UPLINK UNKNOWN" + (" · IRIS TARGET UNKNOWN" if self.iris_links is not None else ""))
+                self.health.setToolTip(local_status + " · " + network)
             if self.station_mode == "launch_v2" and self.iris_links is not None:
                 self.health.setText(self.health.text() + "   /   IRIS BOARD TARGET · UNKNOWN")
             if c.mode == "LIVE":
                 self.banner.setText(self.banner.text() + " · UPLINK SWITCH PROTOCOL PENDING")
-        if self.station_network:
-            self.health.setText(self.health.text().replace("AWAY TRANSPORT PENDING", self.station_network.summary())
-                                .replace("four links · transport pending", self.station_network.summary()))
+        if self.profile.layout == "away":
+            self.refresh_away_owner()
         self.secondary_health.setText(c.mode + " · " + self.connection_tiles["rocket"].text())
         self.secondary_banner.setText(self.banner.text())
         self.network_panel.refresh()

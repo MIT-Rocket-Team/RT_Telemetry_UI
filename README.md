@@ -1,6 +1,6 @@
 # RT Telemetry UI
 
-The MIT Rocket Team's native **Telemetry UI v1.2.0-beta.2** for macOS, Windows, and Linux x86-64. This repository contains the application, tests, runtime resources, hardware references, and build scripts. The app launches as `RT_Telemetry_UI.app` on macOS and `RT_Telemetry_UI.exe` on Windows. It uses your existing station settings.
+The MIT Rocket Team's native **Telemetry UI v1.2.0-beta.3** for macOS, Windows, and Linux x86-64. This repository contains the application, tests, runtime resources, hardware references, and build scripts. The app launches as `RT_Telemetry_UI.app` on macOS and `RT_Telemetry_UI.exe` on Windows. It uses your existing station settings.
 
 ## Station workspaces
 
@@ -8,19 +8,19 @@ The startup wizard chooses **Base station**, **Base station · Launch v2**, or *
 
 | Station / role | Workspace |
 | --- | --- |
-| Base / Telemetry | One live workspace without tabs: rocket telemetry/state, GPS, canard/tab readouts, commands, power/recovery and Away communication-route selection. One local telemetry board. |
+| Base / Telemetry | One live workspace without tabs: rocket telemetry/state, GPS, canard/tab readouts, commands, power/recovery and a selectable Away antenna preview with control handoff. One local telemetry board. |
 | Base · Launch v2 / Telemetry | Same launch-site hardware in one window. Rocket state, key metrics and Away route selection stay visible; Flight, Systems, Mission & replay, Network and 3D simulation use tabs. The large antenna illustration is omitted. |
 | Away / Telemetry | One window with main rocket telemetry and the local physical or virtual antenna pointer. |
 | Away / Video | Two local USB inputs. Balius: Digital + Analog. Iris Away 1–3: Sustainer Digital + Sustainer Analog; Away 4: Sustainer Digital + Booster Analog. |
-| Base / Video | Two Balius or three Iris primary channels above the Away thumbnails. Local Digital input only; double-click a thumbnail to replace its matching large channel. Remote video transport remains pending. |
+| Base / Video | Two Balius or three Iris primary channels above the Away thumbnails. Double-click a remote preview to promote it. Local USB supplies Digital. |
 
-The main **Base station** is LIVE-only: it omits the antenna illustration, simulation/reference comparison, recording, flight-file and replay controls, including their menu actions. **Launch v2** retains the existing simulation, recording and replay tools. The main view places recovery at the upper-right and the rocket-state badge beside Settings; **Canards / Tabs** provides eight channel rows, with unavailable feedback or command protocols explicitly indicated.
+The main **Base station** is LIVE-only: it places the antenna preview below Diagnostics and omits simulation/reference comparison, recording, flight-file and replay controls, including their menu actions. **Launch v2** retains the existing simulation, recording and replay tools. The main view places recovery at the upper-right and the rocket-state badge beside Settings; **Canards / Tabs** provides eight channel rows, with unavailable feedback or command protocols explicitly indicated.
 
 Main Base station Balius state displays and Advance State use provisional codes `0–4`: **GROUND_TESTING → PREFLIGHT → FLIGHT → APOGEE → LOW_BATTERY**. Timer annotations are not states, and the codes remain subject to firmware changes. Launch v2 retains its existing state interpretation. Individual Canard/Tab Send controls remain unavailable until the firmware defines them.
 
 Serial ports and cameras cannot be assigned to two active local devices. Video capture/recording works independently of serial telemetry. Settings (**⌘,** / **Ctrl+,**) include the OpenRocket JAR, simulation time limit, recording folder and appearance. Original serial and pointer shortcuts remain available in their applicable roles.
 
-Base has one telemetry board and exclusive uplink authority, with an undefined firmware switch to enable uplink. Its command controls therefore remain locked until the firmware interface is defined. Iris Sustainer/Booster selection is also a labelled firmware placeholder. Base has no local antenna pointer: it selects a future communication route through one of the four Away stations. Wi-Fi selection records the desired Away network and opens operating-system network settings; it does not claim to join or configure the LTU equipment.
+Base has one telemetry board and exclusive uplink authority, with an undefined firmware switch to enable uplink. Its command controls therefore remain locked until the firmware interface is defined. Iris Sustainer/Booster selection is also a labelled firmware placeholder. Base can take control of one connected Away antenna at a time. Away can request control back. Wi-Fi selection records the desired Away network and opens operating-system network settings; it does not claim to join or configure the LTU equipment.
 
 ## Telemetry, visualization and recorded flights
 
@@ -35,7 +35,7 @@ Simulation and recorded-flight workflows remain available in **Launch v2** and o
 
 Base shows LTU-XR capacity, usage and received signal under **Away Station Connections → Radios…**. Connect one management address per bridge. See the [station guide](docs/V0A_STATION_MODES.md#away-station-connections) for bar scales and signal colors.
 
-The four-station telemetry/video/control transport, analog receiver tuning and sensor fusion are not implemented. The existing LAN connection exchanges one peer's read-only snapshots and never feeds remote data into hardware control. APRS reception is available for Iris only and uses externally configured Dire Wolf KISS TCP. See the station guide for precise supported and unavailable behavior.
+Base and GS1–GS4 share telemetry, video, station configuration and antenna status through a mission. Use **Messages** for text from Base to selected Away stations or from Away to Base. Voice uses handheld radios. The legacy direct LAN panel exchanges read-only snapshots with one peer. Iris APRS reception uses an external Dire Wolf KISS TCP service.
 
 ## Run from source
 
@@ -100,7 +100,7 @@ For Linux, run `python scripts/build.py setup`, then use `.venv/bin/python` to r
 
 Generated environments, downloaded vendor runtimes, package outputs and verification captures are ignored. They are rebuilt locally instead of being committed. Historical planning documents, old validation screenshots and the superseded v0 LaTeX report remain in the original repository.
 
-[Migration validation](docs/MIGRATION_VALIDATION.md) · [Station setup and current capabilities](docs/V0A_STATION_MODES.md) · [Operator reference](docs/OPERATOR_GUIDE.md) · [Developer guide](docs/DEVELOPER.md) · [Build guide](docs/BUILD.md) · [macOS universal build](docs/MAC_UNIVERSAL.md) · [Wire protocol](docs/PROTOCOL.md) · [Legacy parity and shortcuts](docs/LEGACY_PARITY.md) · [Recording test fixtures](docs/RECORDING_FIXTURES.md) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
+[Migration validation](docs/MIGRATION_VALIDATION.md) · [Station setup and current capabilities](docs/V0A_STATION_MODES.md) · [Operator reference](docs/OPERATOR_GUIDE.md) · [Developer guide](docs/DEVELOPER.md) · [Build guide](docs/BUILD.md) · [macOS universal build](docs/MAC_UNIVERSAL.md) · [Wire protocol](docs/PROTOCOL.md) · [Recording test fixtures](docs/RECORDING_FIXTURES.md) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
 
 ## Base Video broadcast
 
