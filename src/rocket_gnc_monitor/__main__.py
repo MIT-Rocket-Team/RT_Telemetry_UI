@@ -325,6 +325,8 @@ def run_desktop(app, args, data, font_id):
 
         profile = profile_for_layout("away", profile)
     window = MainWindow(data, profile=profile, auto_place=not args.station_smoke, network_config=network_config)
+    if network_config is not None and args.data_dir is None:
+        window.radio_monitor.restore_logins()
     if preference_error:
         window.statusBar().showMessage(preference_error, 12000)
     profile_fields = dict(

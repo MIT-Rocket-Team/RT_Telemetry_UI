@@ -203,6 +203,7 @@ class StationWindow(InstrumentWindow):
     def open_messages(self):
         from .station_messages import MessagesDialog
         self.ensure_station_network()
+        self.message_alerts.dismiss()
         if self.messages_dialog is None:
             self.messages_dialog = MessagesDialog(self.station_network, self)
         self.messages_dialog.refresh()
@@ -221,6 +222,7 @@ class StationWindow(InstrumentWindow):
             return
         if self.messages_dialog and self.messages_dialog.isVisible():
             self.messages_dialog.refresh()
+        self.message_alerts.refresh(self.station_network.messages)
         unread = self.station_network.messages.unread
         self.workspace_messages.setText(f"Messages · {unread}" if unread else "Messages")
         if bool(unread) != bool(self.workspace_messages.styleSheet()):
@@ -270,8 +272,13 @@ class StationWindow(InstrumentWindow):
         widget.show()
 
     def build_workspace(self):
+        from .away_connections_panel import RadioMonitor
+        from .station_messages import MessageAlerts
+
         root = QWidget()
         self.setCentralWidget(root)
+        self.radio_monitor = RadioMonitor(self)
+        self.message_alerts = MessageAlerts(self)
         outer = QVBoxLayout(root)
         outer.setContentsMargins(12, 9, 12, 5)
         outer.setSpacing(6)
@@ -312,8 +319,11 @@ class StationWindow(InstrumentWindow):
                 heading.addWidget(self.site_coordinates)
         self.messages_dialog = None
         self.workspace_messages = button("Messages", self.open_messages)
+        self.workspace_radios = button("LTU-XR", self.radio_monitor.show_dialog)
+        self.workspace_radios.setToolTip("Show radio pairs, signal strength and bridge traffic")
         heading.addWidget(self.workspace_network)
         heading.addWidget(self.workspace_messages)
+        heading.addWidget(self.workspace_radios)
         heading.addWidget(self.workspace_settings)
         if self.profile.station == 'base' and self.profile.role == 'video':
             self.broadcast_button = button('Broadcast…', self.open_broadcast)
@@ -457,6 +467,7 @@ class StationWindow(InstrumentWindow):
                     action.setVisible(False)
         view_menu.addAction("Arrange station displays", self.arrange_displays)
         view_menu.addAction("Missions…", self.open_station_network)
+        view_menu.addAction("LTU-XR status…", self.radio_monitor.show_dialog)
         mission_menu = next(a.menu() for a in self.menuBar().actions() if a.text() == "Mission")
         mission_menu.addAction("Messages…", self.open_messages)
         if self.profile.station == 'base' and self.profile.role == 'video':
@@ -505,7 +516,7 @@ class StationWindow(InstrumentWindow):
                 control.setMaximumWidth(90)
         controls.addWidget(self.usb_strip)
         heading.addLayout(controls, 1)
-        for action in (self.workspace_network, self.workspace_messages, self.workspace_settings):
+        for action in (self.workspace_network, self.workspace_messages, self.workspace_radios, self.workspace_settings):
             identity.addWidget(action)
             action.show()
         heading.addWidget(self.rocket_state_badge)
@@ -615,7 +626,7 @@ class StationWindow(InstrumentWindow):
         self.network_panel.setParent(self.instrument_storage)
         self.network_panel.hide()
         self.cards["network"].layout().itemAt(0).widget().setText("Away Station Connections")
-        self.away_connections = AwayConnectionsPanel()
+        self.away_connections = AwayConnectionsPanel(monitor=self.radio_monitor)
         self.attach(self.cards["network"].layout(), self.away_connections, 1)
         self.main_left_column = QWidget()
         left = QVBoxLayout(self.main_left_column)
@@ -1028,6 +1039,9 @@ class StationWindow(InstrumentWindow):
                 if extra else ""
             )
             rows = table.verticalHeader()
+            # Windows can restore a 21 px minimum when the table changes parent or style.
+            # Apply the compact limit here, after reparenting into the active workspace.
+            rows.setMinimumSectionSize(17)
             rows.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents if extra else QHeaderView.ResizeMode.Fixed)
             rows.setDefaultSectionSize(19)
             if extra:
@@ -1529,8 +1543,8 @@ class StationWindow(InstrumentWindow):
             self.broadcast.close()
         if self.station_network is not None:
             self.station_network.close()
-        if hasattr(self, "away_connections"):
-            self.away_connections.shutdown()
+        self.message_alerts.dismiss()
+        self.radio_monitor.shutdown()
         if self.wifi_panel is not None:
             self.wifi_panel.cleanup()
         if self.away_flight_dialog is not None:

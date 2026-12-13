@@ -316,3 +316,67 @@ def test_renumber_restarts_identity_once_and_keeps_durable_result(linked_windows
     assert result["state"] == "applied" and result["result"]["restart_required"]
     assert result["result"]["configuration"]["station"] == "gs4"
     assert old_runtime.state == "STOPPED"
+
+
+def test_message_notifications_only_for_new_incoming_messages(qtbot, linked_windows, monkeypatch):
+    from rocket_gnc_monitor.station_messages import MessageAlerts
+    base, away = linked_windows
+    alerts = away.message_alerts
+    desktop = []
+    monkeypatch.setattr(QApplication, "applicationState", lambda: Qt.ApplicationState.ApplicationInactive)
+    monkeypatch.setattr(MessageAlerts, "notify_desktop", lambda self, msg: desktop.append(msg.sender))
+    base.station_network.messages.send({"gs1"}, "Confirm <GS1>")
+    qtbot.waitUntil(alerts.isVisible)
+    assert "Base" in alerts.sender.text() and alerts.preview.text() == "Confirm <GS1>"
+    assert alerts.preview.textFormat() == Qt.TextFormat.PlainText
+    assert not base.message_alerts.isVisible() and away.messages_dialog is None
+    inbox = away.station_network.messages
+    sender = next(iter(inbox.targets().values()))
+    arrival = dict(kind="station.message", boot_id=sender["boot_id"],
+                   payload=dict(id=inbox.latest_incoming.key, text="Confirm <GS1>"))
+    inbox.receive(arrival, sender)
+    inbox.receive(dict(arrival, payload=dict(id="a" * 32, text="\n")), sender)
+    away.refresh_network_status()
+    assert len(desktop) == 1 and inbox.unread == 1
+    alerts.open_button.click()
+    assert not alerts.isVisible() and away.messages_dialog.isVisible()
+    assert "Confirm <GS1>" in away.messages_dialog.thread.toPlainText()
+    away.messages_dialog.notifications.setChecked(False)
+    away.messages_dialog.close()
+    base.station_network.messages.send({"gs1"}, "Second")
+    qtbot.waitUntil(lambda: inbox.latest_incoming.text == "Second")
+    assert len(desktop) == 1 and not alerts.isVisible() and inbox.unread
+    away.messages_dialog.notifications.setChecked(True)
+    away.refresh_network_status()
+    assert not alerts.isVisible()
+    base.station_network.messages.send({"gs1"}, "Third")
+    qtbot.waitUntil(alerts.isVisible)
+    assert len(desktop) == 2
+    away.station_network.leave_mission()
+    qtbot.waitUntil(lambda: not alerts.isVisible())
+    assert not alerts.timeout.isActive()
+
+
+def test_background_alert_uses_sender_only_and_opens_inbox(qtbot, linked_windows, monkeypatch):
+    from unittest.mock import Mock
+    from rocket_gnc_monitor import station_messages
+
+    base, away = linked_windows
+    tray_type = Mock()
+    tray = tray_type.return_value
+    monkeypatch.setattr(station_messages, "QSystemTrayIcon", tray_type)
+    monkeypatch.setattr(QApplication, "alert", Mock())
+    monkeypatch.setattr(QApplication, "applicationState", lambda: Qt.ApplicationState.ApplicationInactive)
+    base.station_network.messages.send({"gs1"}, "Message body stays in the app")
+    qtbot.waitUntil(lambda: tray.showMessage.called)
+    title, body, _, duration = tray.showMessage.call_args.args
+    assert "Base" in title and "Message body" not in title + body and duration == 10000
+    assert away.messages_dialog is None
+    tray.messageClicked.connect.call_args.args[0]()
+    assert away.messages_dialog.isVisible() and tray.hide.called
+    assert "Message body" in away.messages_dialog.thread.toPlainText()
+    qtbot.waitUntil(lambda: not away.station_network.messages.unread)
+    monkeypatch.setattr(away.messages_dialog, "isActiveWindow", lambda: True)
+    base.station_network.messages.send({"gs1"}, "Already reading")
+    qtbot.waitUntil(lambda: "Already reading" in away.messages_dialog.thread.toPlainText())
+    assert not away.message_alerts.isVisible() and tray.showMessage.call_count == 1

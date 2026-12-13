@@ -1,6 +1,6 @@
 # Build and distribution
 
-Run commands from the repository root. Telemetry UI version `1.2.0` uses the `RT_Telemetry_UI` executable name and the existing macOS bundle identifier `edu.mit.rocketteam.gncmonitor.v0a`.
+Run commands from the repository root. Telemetry UI version `1.2.1` uses the `RT_Telemetry_UI` executable name and the existing macOS bundle identifier `edu.mit.rocketteam.gncmonitor.v0a`.
 
 For GitHub releases, use the tag `v<version>` from the app's `__version__`, for example `v1.2.0`. For a cross-platform release, publish both native files together as `Telemetry-UI-<tag>-macOS-arm64.dmg` and `Telemetry-UI-<tag>-Windows-x64.zip`. The updater matches these names and checks GitHub's asset digest and the embedded build manifest. Publish a new version for each update. For a platform-specific packaging change, publish only that platform’s asset. Other platforms continue to use their last compatible release.
 
@@ -13,7 +13,7 @@ The native Mac build uses `scripts/package_dmg.py` to create a Finder window wit
 - GNU Make for the Makefile entry points, or the equivalent Python commands below.
 - macOS packaging requires Xcode command-line tools. The distributed app requires macOS 14 or newer.
 
-PyInstaller builds on the target operating system. Build Apple Silicon and Intel Mac payloads in separate architecture-specific environments; Intel builds can run through Rosetta on Apple Silicon. Windows x64 can build/run through x64 emulation in Windows ARM. Never copy `.venv` or `vendor/java` between operating systems or architectures.
+PyInstaller builds on the target operating system. The Mac release and desktop qualification workflows target Apple Silicon only. Windows x64 can build/run through x64 emulation in Windows ARM. Never copy `.venv` or `vendor/java` between operating systems or architectures.
 
 Each checkout keeps its PyInstaller cache under `build/pyinstaller-cache`, so simultaneous native builds in separate working folders cannot erase each other's cached binaries. An explicit `PYINSTALLER_CONFIG_DIR` overrides this default; use a different directory for each concurrent build.
 
@@ -43,7 +43,7 @@ exposed stale layout-item wrappers and native crashes on 6.11.2/6.11.3. This mat
 the ownership failure addressed by [PYSIDE-3469](https://github.com/pyside/pyside-setup/commit/72a3b4d7802203d53d2989fa61db39322b852864).
 `tests/test_mission_lifecycle.py` exercises 30 Base/Away rebuild cycles in an isolated
 process. The Mission desktop workflow also tests fresh and existing-app software
-connections on Windows, Linux and both Mac architectures. Native SRT/video decoding
+connections on Windows, Linux and Apple Silicon. Native SRT/video decoding
 requires the platform's separately staged media runtime.
 
 The rebuild probe checks that each recorder thread has stopped, reported no error
@@ -116,10 +116,9 @@ Outputs are ignored under `dist/`:
 | Platform | App and archive |
 | --- | --- |
 | Mac ARM64 | `RT_Telemetry_UI.app`, `RT_Telemetry_UI-Darwin-arm64.dmg` |
-| Mac Intel | `RT_Telemetry_UI.app`, `RT_Telemetry_UI-Darwin-x86_64.dmg` |
 | Windows x64 | `RT_Telemetry_UI/`, `RT_Telemetry_UI-Windows-x64.zip` |
 
-Archive outputs have `.sha256` sidecars. Copy the complete Windows directory, including `_internal`, rather than its executable alone. The packages embed Qt/Python, the native MGRS converter, Lucida Grande, FFmpeg, Java and the team engine. Device drivers and OS camera permission remain machine-specific. See [macOS universal packaging](MAC_UNIVERSAL.md) for combining separately verified native Mac payloads.
+Archive outputs have `.sha256` sidecars. Copy the complete Windows directory, including `_internal`, rather than its executable alone. The packages embed Qt/Python, the native MGRS converter, Lucida Grande, FFmpeg, Java and the team engine. Device drivers and OS camera permission remain machine-specific.
 
 ## Verification
 

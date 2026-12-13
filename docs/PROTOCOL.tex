@@ -26,7 +26,7 @@
 \fancyhf{}
 \fancyhead[L]{\small\sffamily\color{muted}MIT ROCKET TEAM / TELEMETRY UI}
 \fancyhead[R]{\small\sffamily\color{muted}Station LAN 1.0}
-\fancyfoot[L]{\small\sffamily Station communication protocol  /  1.2.0}
+\fancyfoot[L]{\small\sffamily Station communication protocol  /  1.2.1}
 \fancyfoot[R]{\small\sffamily\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \setlength{\parindent}{0pt}
@@ -84,7 +84,7 @@
 \vspace{0.55cm}
 {\Large Base and Away station interfaces, data flows and timing\par}
 \vspace{0.7cm}
-{\large Station LAN 1.0\quad / \quad Application 1.2.0\quad / \quad 12 December 2026\par}
+{\large Station LAN 1.0\quad / \quad Application 1.2.1\quad / \quad 13 December 2026\par}
 \vspace{0.8cm}
 \hrule height 1pt
 \vspace{0.5cm}
@@ -219,7 +219,7 @@ The launch switch fans out to four separate bridge pairs. At the far end of each
 Starlink supplies internet service to the launch network. The native mission path uses locally reachable station addresses. Manual endpoint entry can replace multicast discovery across a routed or multicast-filtered segment. The return listener and each negotiated media port still need a route between the participating computers.
 
 \subtopic{Mapping a radio to the right tile}
-The operator assigns one management IPv4 address per point-to-point pair in \textbf{Radios}. A station's advertised UUID identifies its application, while the radio address identifies the bridge being polled. Renumbering an application does not rewire that physical pair. Verify the mapping against the site label when equipment moves. Both Telemetry and Video share capacity on each bridge.
+The diagram records the CDR hardware design. The current monitor uses a Base address of \code{192.168.1.20} and GS1 through GS4 addresses of \code{192.168.1.21} through \code{192.168.1.24}. Each address can be edited. Mission UUIDs and physical radio addresses are independent.
 \source{Project Iris CDR, slides 368--371. The launch-side grouping follows the fourfold repeat in slide 371.}
 
 \topic{Local equipment and UI boundaries}
@@ -856,7 +856,7 @@ A physical publisher permits two preview and two main sessions in total. The Ope
 \source{\code{network/media.py} (\code{Session}, \code{MediaService}), \code{network/media_receiver.py} (\code{MediaReceiver}).}
 
 \topic{Bridge monitoring and the GS tiles}
-A Base operator assigns one management address to each physical bridge. The LTU-XR client polls that endpoint over HTTPS. A station heartbeat flows between applications across the bridge. These two measurements can fail independently.
+The five configured addresses share one login. Each radio has an independent HTTPS session. A station application heartbeat and its radio connection can fail independently.
 
 \fig{Three measurements shown together for one Away site.}{
 \begin{tikzpicture}
@@ -876,10 +876,10 @@ A Base operator assigns one management address to each physical bridge. The LTU-
 \end{tikzpicture}}
 
 \subtopic{Management session}
-The monitor opens \code{login.cgi}, submits the two login fields as multipart form data, retains the session and reads \code{status.cgi}. Polling normally runs every two seconds with one outstanding request per endpoint. The client binds the first accepted self-signed certificate to the session. An expired session can restart login. A failed poll, lost association or six seconds without a fresh reading clears the displayed radio data.
+The client requests \code{login.cgi} and waits for operator approval of a new certificate before submitting the shared login as multipart form data. A saved SHA-256 fingerprint must match its address before login. The client reads \code{status.cgi} every two seconds, with one outstanding request per radio. A failed poll, lost association or six seconds without a fresh reading clears that source.
 
 \subtopic{Parsing and units}
-The parser requires \code{host.devmodel} equal to \code{LTU-XR}, \code{wireless.count} equal to one and one peer object in \code{wireless.sta}. Station mode \code{sta-ptp} also requires \code{rstatus} equal to 5. The peer's \code{signal} in $[-150,0)$ is the dBm reading. The positive relative RSSI field has a different reference.
+The parser checks \code{host.devmodel}, \code{wireless.count} and \code{wireless.sta}. A point-to-point station also needs \code{rstatus} 5. Peer \code{signal} in $[-150,0)$ gives dBm. A GS tile prefers the direct reading, then a unique peer address match from Base. Multiple peers share aggregate rates, so only individual signals are shown for them.
 
 \begin{tabularx}{\linewidth}{@{}p{6.4cm}Y@{}}
 \toprule

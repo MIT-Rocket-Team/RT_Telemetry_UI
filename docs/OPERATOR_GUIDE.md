@@ -48,7 +48,17 @@ The rocket model follows the selected telemetry feed. Rotation requires that fee
 
 **Clear plots**, beside the Base telemetry-history heading, empties all three visible plot histories across currently known sources. New samples continue to plot. Switching units, refreshing or Best connection selecting another station does not bring the cleared samples back. Telemetry readouts, raw data and recordings are preserved.
 
-In **Away Station Connections → Radios…**, assign each GS its LTU-XR management address. Green shows capacity and orange fills the portion in use. The GS title color reflects RSSI, printed in dBm beneath the application RTT. The Rocket bar tracks telemetry freshness. Separate T/V labels show the telemetry and video applications, stale after 3 seconds and offline after 10 seconds.
+Open **LTU-XR** at any station, or **Away Station Connections → Radios…** on Base Telemetry. Base defaults to 192.168.1.20. GS1, GS2, GS3 and GS4 default to 192.168.1.21 through 192.168.1.24 in order. Edit a disconnected row to change its management address. Each address must be unique.
+
+Enter the shared username and password once. Use **Connect all** or **Connect** on a single row. On first contact, compare each displayed SHA-256 certificate fingerprint with the radio's known fingerprint before selecting **Trust radio**. An unreachable peer does not interrupt other connections. A changed certificate blocks automatic login. Verify the device before replacing the saved profile.
+
+Choose **Remember** after a successful sign-in. macOS Keychain or Windows Credential Manager stores one shared login, the five addresses and the verified certificates for this user. Select **Save changes** after adding more radios. Normal network-enabled launches reconnect to saved, verified addresses only. Smoke tests, custom data directories and offline launches skip automatic sign-in. **Disconnect all** stops polling for the session. **Forget** clears the saved profile and stops polling. Closing the window leaves polling active.
+
+A GS tile uses its own radio's reading when available. **Via Base** means the Base endpoint reported exactly one matching peer address. Both ends of a link count once. A report with multiple peers provides individual signal readings only. Application RTT and station availability remain independent of the radio link.
+
+**Polling** identifies the radio this computer queries. **Peer** identifies its wireless partner. Each side shows its role, address, signal in dBm and wireless MAC where available. The center shows combined capacity and traffic. The count covers identified radios in configured links only. If the physical end is known, choose its address under **My end unknown** to mark it. Either radio can be reachable across a bridge, so the app cannot infer the physical end from the management IP. The label clears if the pair changes or the data expires.
+
+On Base, green shows capacity and orange fills the portion in use. The GS title color reflects RSSI, printed in dBm beneath the application RTT. The Rocket bar tracks telemetry freshness. Separate T/V labels show the telemetry and video applications, stale after 3 seconds and offline after 10 seconds.
 
 Accepted observations are archived independently of the UI under the application data directory's `network-observations/`. Exact local wire bytes and complete remote events are retained with their source identity. Best connection selects one source. Rocket command permissions stay local.
 
@@ -63,6 +73,8 @@ Connect each board independently at 115200 baud. Connecting the ground board ope
 ## Station messages
 
 Choose **Messages** beside Missions or **Mission → Messages…**. On Base, check any combination of connected GS1–GS4 stations. On Away, the recipient is always Base. Type up to 280 characters and press **Send** or Enter. A count on the button shows unread messages.
+
+An incoming message shows a ten-second preview in the status bar. Choose **Open messages** to reply. When the station window is in the background, the app also requests a desktop notification with the sender's name. Delivery depends on OS notification settings. The active Messages window displays messages directly. Clear **Notify me of incoming messages** to mute alerts for this session while keeping the unread count.
 
 Each selected station receives the text on its connected Telemetry and Video apps that support messaging. **Delivered** confirms receipt by that app. **Unconfirmed** means a receipt has yet to arrive after five seconds. Each app keeps the last 100 messages for this connection. Use handheld radios for voice.
 

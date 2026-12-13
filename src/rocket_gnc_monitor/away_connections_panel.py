@@ -1,9 +1,11 @@
 """Base dashboard for independent LTU-XR, application and rocket measurements."""
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
+    QFrame,
     QDialogButtonBox,
     QGridLayout,
     QHBoxLayout,
@@ -17,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from .away_connection_health import AWAY_STATIONS, AwayConnectionHealth
 from .ltu import RadioPoller
+from .ltu_keychain import DEFAULT_ADDRESSES, SLOTS, RadioKeychain, RadioProfile, radio_address
 from .widgets import COLORS
 
 
@@ -167,12 +170,14 @@ class StationConnectionTile(QWidget):
 
 
 class AwayConnectionsPanel(QWidget):
-    def __init__(self, health=None, parent=None):
+    def __init__(self, health=None, parent=None, *, monitor=None):
         super().__init__(parent)
         self.setObjectName("transparent")
         self.health = health if health is not None else AwayConnectionHealth()
         self.tiles = {}
-        self.radios = {}
+        self.radio_monitor = monitor or RadioMonitor(self)
+        self.radios = self.radio_monitor.radios
+        self.radio_monitor.changed.connect(self.update_radio)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(5)
@@ -192,39 +197,17 @@ class AwayConnectionsPanel(QWidget):
         footer.addWidget(self.status, 1)
         self.radio_button = QPushButton("Radios…")
         self.radio_button.setToolTip("Connect LTU-XR radios for GS1–GS4")
-        self.radio_button.clicked.connect(self.configure_radios)
+        self.radio_button.clicked.connect(self.radio_monitor.show_dialog)
         footer.addWidget(self.radio_button)
         outer.addLayout(footer)
         self.refresh()
 
-    def configure_radios(self):
-        dialog = RadioDialog(self)
-        dialog.exec()
-        dialog.deleteLater()
-
-    def connect_radio(self, station, address, username, password):
-        tile = self.tiles[station]
-        if not username or not password:
-            raise ValueError("Enter username and password")
-        if any(other != station and radio.address == address for other, radio in self.radios.items()):
-            raise ValueError("Address in use")
-        radio = RadioPoller(address, username, password, self)
-        self.disconnect_radio(station)
-        self.radios[station] = radio
-        radio.changed.connect(lambda: tile.set_radio(radio.status, radio.reading))
-        tile.set_radio(radio.status, None)
-        radio.start()
-
-    def disconnect_radio(self, station):
-        radio = self.radios.pop(station, None)
-        if radio is not None:
-            radio.stop()
-            radio.deleteLater()
-        self.tiles[station].set_radio("Unconfigured", None)
+    def update_radio(self):
+        for key, tile in self.tiles.items():
+            tile.set_radio(*self.radio_monitor.link(key))
 
     def shutdown(self):
-        for station in list(self.radios):
-            self.disconnect_radio(station)
+        self.radio_monitor.shutdown()
 
     def observe_link(self, station, *, online, ping_ms=None):
         self.health.observe_link(station, online=online, ping_ms=ping_ms)
@@ -243,61 +226,411 @@ class AwayConnectionsPanel(QWidget):
         self.status.setText(f"{online} / 4 stations online" if online else "Awaiting station data")
 
 
+class RadioMonitor(QObject):
+    """One credential per workspace. Each address has its own TLS identity and polling loop."""
+
+    changed = Signal()
+
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.radios = {}
+        self.dialog = None
+        self.keychain = RadioKeychain(self)
+        self.addresses = DEFAULT_ADDRESSES.copy()
+        self.username = self._password = ""
+        self.pins = {}
+        self.saved = None
+        self.errors = {}
+        self.notice = ""
+
+    def restore_logins(self):
+        if not self.keychain.available:
+            return
+
+        def loaded(ok, profile):
+            if not ok:
+                self.notice = "Could not load the saved login."
+            elif profile:
+                self.saved = profile
+                if not self.radios and not self.username:
+                    self.apply_profile(profile)
+            self.changed.emit()
+        self.keychain.run("load", loaded)
+
+    def apply_profile(self, profile):
+        self.disconnect_all()
+        self.addresses = profile.addresses.copy()
+        self.username, self._password = profile.username, profile.password
+        self.pins = profile.pins.copy()
+        self.errors.clear()
+        for key, address in self.addresses.items():
+            if address in self.pins:
+                self.connect_radio(key)
+        self.changed.emit()
+
+    @property
+    def profile(self):
+        pins = {ip: self.pins[ip] for ip in self.addresses.values() if ip in self.pins}
+        if self.username and self._password and pins:
+            return RadioProfile(self.username, self._password, self.addresses.copy(), pins)
+        return None
+
+    def save_profile(self, *, forget=False):
+        profile = None if forget else self.profile
+        if self.keychain.pending or not (self.saved if forget else profile):
+            return
+
+        def completed(ok, _):
+            if not ok:
+                self.notice = "Credential store unavailable."
+            else:
+                self.saved = profile
+                self.notice = ""
+                if forget:
+                    self.clear_session()
+            self.changed.emit()
+        self.keychain.run("forget" if forget else "save", completed, profile)
+        self.changed.emit()
+
+    def clear_session(self):
+        self.disconnect_all()
+        self.username = self._password = ""
+        self.pins.clear()
+        self.errors.clear()
+        self.changed.emit()
+
+    def show_dialog(self):
+        if self.dialog is None:
+            self.dialog = RadioDialog(self.parent())
+        self.dialog.showNormal()
+        self.dialog.raise_()
+        self.dialog.activateWindow()
+
+    def configure(self, addresses, username, password):
+        validated = {key: radio_address(addresses[key]) for key in SLOTS}
+        if len(set(validated.values())) != len(SLOTS):
+            raise ValueError("Use a different IPv4 address for each radio.")
+        if not password and username == self.username:
+            password = self._password
+        if not username or not password:
+            raise ValueError("Enter the shared username and password.")
+        if (username, password) != (self.username, self._password):
+            self.disconnect_all()
+            self.username, self._password = username, password
+        for key, ip in validated.items():
+            if self.addresses[key] != ip:
+                self.disconnect_radio(key)
+                self.errors.pop(key, None)
+        self.addresses = validated
+        self.notice = ""
+
+    def connect_radio(self, station):
+        if station in self.radios:
+            return
+        if not self.username or not self._password:
+            raise ValueError("Enter credentials")
+        address = self.addresses[station]
+        radio = RadioPoller(address, self.username, self._password, self, fingerprint=self.pins.get(address))
+        self.errors.pop(station, None)
+        self.radios[station] = radio
+        radio.changed.connect(lambda: self._radio_changed(station))
+        self.changed.emit()
+        radio.start()
+
+    def _radio_changed(self, station):
+        radio = self.radios[station]
+        if radio.status in ("Login failed", "TLS error", "Certificate changed"):
+            self.errors[station] = radio.status
+            self.disconnect_radio(station)
+            return
+        if radio.verified_pin:
+            self.pins[radio.address] = radio.verified_pin
+        self.changed.emit()
+
+    def link(self, station):
+        """Prefer the GS receiver. Fall back only to an unambiguous Base report for this GS."""
+        direct, base = self.radios.get(station), self.radios.get("base")
+        if direct and direct.reading:
+            if direct.peer and direct.peer.address and direct.peer.address != self.addresses["base"]:
+                return "Unexpected peer", None
+            return direct.status, direct.reading
+        if base:
+            matches = [reading for peer, reading in base.links if peer.address == self.addresses[station]]
+            if len(matches) == 1:
+                return "Via Base", matches[0]
+        return self.errors.get(station, direct.status if direct else "Disconnected"), None
+
+    def disconnect_radio(self, station):
+        radio = self.radios.pop(station, None)
+        if radio is not None:
+            radio.stop()
+            radio.deleteLater()
+            self.changed.emit()
+
+    def disconnect_all(self):
+        for station in list(self.radios):
+            self.disconnect_radio(station)
+
+    def shutdown(self):
+        self.keychain.stop()
+        if self.dialog:
+            self.dialog.close()
+        self.saved = None
+        self.clear_session()
+
+
+def _endpoint_label():
+    label = QLabel()
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    label.setMinimumWidth(180)
+    return label
+
+
+def _endpoint_text(endpoint, managed, mine):
+    address = endpoint.address or "IP unknown"
+    signal = f"{endpoint.signal_dbm:g} dBm" if endpoint.signal_dbm is not None else "— dBm"
+    title = "Polling" if managed else "Peer"
+    label = " · MY END" if mine else ""
+    return f"{title} · {endpoint.role}{label}\n{address}   {signal}\n{endpoint.mac or 'MAC unknown'}"
+
+
+class RadioPath(QWidget):
+    """The managed endpoint is known. Physical proximity needs an operator label."""
+    def __init__(self, name):
+        super().__init__()
+        self.setObjectName("transparent")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(12)
+        self.managed = _endpoint_label()
+        self.peer = _endpoint_label()
+        self.metrics = QLabel()
+        self.metrics.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.metrics.setMinimumWidth(150)
+        self.side = QComboBox()
+        self.side.setAccessibleName(f"{name} physical end of bridge")
+        self.side.setToolTip("Mark the end on your side of the bridge. The radio cannot detect this from its IP address.")
+        self.side.addItem("My end unknown", "")
+        self.side.setMinimumWidth(144)
+        self.side.currentIndexChanged.connect(self.render)
+        self.radio = None
+        self.pair = None
+        row.addWidget(self.managed, 1)
+        row.addWidget(self.metrics)
+        row.addWidget(self.peer, 1)
+        row.addWidget(self.side)
+
+    def update_radio(self, radio):
+        self.radio = radio
+        pair = (radio.managed, radio.peer) if radio else (None, None)
+        # A changed or expired association must never inherit the previous physical label.
+        identity = tuple((end.mac, end.address) if end else None for end in pair)
+        if self.pair != identity:
+            self.pair = identity
+            self.side.blockSignals(True)
+            self.side.clear()
+            self.side.addItem("My end unknown", "")
+            if all(end and end.mac for end in pair) and pair[0].mac != pair[1].mac:
+                for end in pair:
+                    self.side.addItem(end.address or end.mac, end.mac)
+            self.side.setEnabled(self.side.count() > 1)
+            self.side.blockSignals(False)
+        self.render()
+
+    def render(self):
+        radio = self.radio
+        mine = self.side.currentData()
+        for label, end in ((self.managed, radio.managed if radio else None),
+                           (self.peer, radio.peer if radio else None)):
+            marked = bool(end and mine and end.mac == mine)
+            text = _endpoint_text(end, label is self.managed, marked) if end else "—"
+            if label is self.managed and radio and not end:
+                text = f"Management IP\n{radio.address}"
+            label.setText(text)
+            label.setToolTip(end.model if end else "")
+            label.setStyleSheet(f"color: {health_color('good')}; font-weight: bold;" if marked else "")
+        if radio and len(radio.links) > 1:
+            self.metrics.setText(f"{len(radio.links)} peers")
+            self.peer.setText("\\n".join(f"{p.address or p.mac}   {r.signal_dbm:g} dBm"
+                                         if r.signal_dbm is not None else p.address or p.mac or "Unknown"
+                                         for p, r in radio.links))
+            return
+        reading = radio.reading if radio else None
+        if reading:
+            self.metrics.setText(f"←──────→\n{rate(reading.capacity_mbps)} capacity\n{rate(reading.used_mbps)} used")
+        else:
+            self.metrics.setText("No active link" if radio and radio.managed else "—")
+
+
 class RadioDialog(QDialog):
-    def __init__(self, panel):
-        super().__init__(panel)
-        self.panel = panel
-        self.setWindowTitle("LTU-XR radios")
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.monitor = owner.radio_monitor
+        self.setWindowTitle("LTU-XR status")
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Connect one end of each bridge. Credentials last only for this session."))
-        grid = QGridLayout()
-        layout.addLayout(grid)
-        for column, title in enumerate(("Station", "Radio IPv4", "Username", "Password", "Link")):
-            grid.addWidget(QLabel(title), 0, column)
-        self.rows = {}
-        for row, station in enumerate(AWAY_STATIONS, 1):
-            radio = panel.radios.get(station)
-            address = QLineEdit(radio.address if radio else "")
-            address.setPlaceholderText("192.168.1.20" if row == 1 else "IPv4 address")
-            username = QLineEdit(radio.username if radio else "")
-            password = QLineEdit()
-            password.setEchoMode(QLineEdit.EchoMode.Password)
+        layout.setContentsMargins(18, 16, 18, 14)
+        layout.setSpacing(9)
+        header = QHBoxLayout()
+        title = QLabel("LTU-XR bridges")
+        title.setObjectName("heading")
+        header.addWidget(title)
+        header.addStretch()
+        self.summary = QLabel()
+        self.summary.setObjectName("section")
+        header.addWidget(self.summary)
+        layout.addLayout(header)
+
+        def button(text, callback):
+            control = QPushButton(text)
+            control.setAutoDefault(False)
+            control.clicked.connect(callback)
+            return control
+
+        account = QHBoxLayout()
+        account.addWidget(QLabel("Shared login"))
+        self.username = QLineEdit()
+        self.username.setPlaceholderText("Username")
+        self.username.setAccessibleName("Shared radio username")
+        self.password = QLineEdit()
+        self.password.setEchoMode(QLineEdit.EchoMode.Password)
+        self.password.setAccessibleName("Shared radio password")
+        self.connect_all = button("Connect all", lambda: self.connect_slots(SLOTS))
+        self.disconnect_all = button("Disconnect all", self.monitor.disconnect_all)
+        self.remember = button("Remember", lambda: self.monitor.save_profile())
+        self.forget = button("Forget", lambda: self.monitor.save_profile(forget=True))
+        self.password.returnPressed.connect(self.connect_all.click)
+        for widget in (self.username, self.password, self.connect_all, self.disconnect_all,
+                       self.remember, self.forget):
+            account.addWidget(widget)
+        layout.addLayout(account)
+        self.note = QLabel()
+        self.note.setWordWrap(True)
+        self.note.setObjectName("muted")
+        layout.addWidget(self.note)
+        self.rows, self.paths, self.trust, self.fingerprints = {}, {}, {}, {}
+        for index, station in enumerate(SLOTS):
+            name = f"GS{index}" if index else "Base"
+            card = QFrame()
+            card.setObjectName("card")
+            row = QHBoxLayout(card)
+            row.setContentsMargins(12, 8, 12, 8)
+            row.setSpacing(9)
+            heading = QVBoxLayout()
+            tag = QLabel(name)
+            tag.setObjectName("section")
+            heading.addWidget(tag)
             status = QLabel()
-            status.setMinimumWidth(112)
-            action = QPushButton()
-            action.setAutoDefault(False)
-            action.clicked.connect(lambda checked=False, key=station: self.toggle(key))
-            self.rows[station] = (address, username, password, status, action)
-            for column, widget in enumerate((QLabel(f"GS{row}"), *self.rows[station])):
-                grid.addWidget(widget, row, column)
-            self.update_row(station)
+            status.setMinimumWidth(120)
+            heading.addWidget(status)
+            row.addLayout(heading)
+            address = QLineEdit()
+            address.setPlaceholderText(DEFAULT_ADDRESSES[station])
+            address.setAccessibleName(f"{name} management IPv4 address")
+            address.setText(self.monitor.addresses[station])
+            row.addWidget(address, 1)
+            path = self.paths[station] = RadioPath(name)
+            row.addWidget(path, 1)
+            fingerprint = self.fingerprints[station] = _endpoint_label()
+            row.addWidget(fingerprint, 1)
+            trust = self.trust[station] = button("Trust radio", lambda checked=False, key=station: self.approve(key))
+            row.addWidget(trust)
+            action = button("Connect", lambda checked=False, key=station: self.toggle(key))
+            action.setMinimumWidth(102)
+            address.returnPressed.connect(action.click)
+            row.addWidget(action)
+            self.rows[station] = address, status, action
+            layout.addWidget(card)
+        self.monitor.changed.connect(self.refresh)
+        footer = QHBoxLayout()
+        help_text = QLabel("Verify the SHA-256 fingerprint on first connection. “My end” marks your physical location manually.")
+        help_text.setObjectName("muted")
+        help_text.setWordWrap(True)
+        footer.addWidget(help_text, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        footer.addWidget(buttons)
+        layout.addLayout(footer)
+        self.resize(1030, 520)
+        self.refresh()
 
-    def update_row(self, station):
-        radio = self.panel.radios.get(station)
-        address, username, password, status, action = self.rows[station]
-        for field in (address, username, password):
-            field.setEnabled(radio is None)
-        action.setText("Disconnect" if radio else "Connect")
-        status.setText(radio.status if radio else "—")
+    def refresh(self):
+        monitor = self.monitor
+        pending = bool(monitor.keychain.pending)
+        if not self.username.isModified():
+            self.username.setText(monitor.username)
+        self.password.setPlaceholderText("Login in use" if monitor._password else "Password")
+        self.connect_all.setEnabled(not pending)
+        self.disconnect_all.setEnabled(bool(monitor.radios))
+        self.remember.setVisible(monitor.keychain.available and bool(monitor.profile))
+        self.remember.setEnabled(not pending and monitor.profile != monitor.saved)
+        self.remember.setText("Saved" if monitor.saved and monitor.saved == monitor.profile
+                              else "Save changes" if monitor.saved else "Remember")
+        self.forget.setVisible(bool(monitor.saved))
+        self.forget.setEnabled(not pending)
+        self.forget.setToolTip("Disconnect all radios and remove the shared login from this computer")
+        hint = ("Remember saves one login and the verified radio identities on this computer."
+                if monitor.keychain.available else "This login lasts for the current session.")
+        self.note.setText(monitor.notice or ("Use one account for all five radios. " + hint))
+        for key, (address, status, action) in self.rows.items():
+            radio = monitor.radios.get(key)
+            if radio or not address.isModified():
+                address.setText(monitor.addresses[key])
+            address.setVisible(radio is None)
+            path = self.paths[key]
+            verifying = bool(radio and radio.pending_pin)
+            path.setVisible(radio is not None and not verifying)
+            path.update_radio(radio)
+            self.trust[key].setVisible(verifying)
+            self.fingerprints[key].setVisible(verifying)
+            if verifying:
+                pin = radio.pending_pin
+                self.fingerprints[key].setText(f"{radio.address}   ·   SHA-256\n{pin[:47]}\n{pin[48:]}")
+            action.setEnabled(not pending)
+            action.setText("Disconnect" if radio else "Connect")
+            error = monitor.errors.get(key)
+            state = radio.status if radio else "Disconnected"
+            shade = "good" if radio and radio.links else "fair" if radio else "offline"
+            if key != "base":
+                link, reading = monitor.link(key)
+                if link == "Unexpected peer":
+                    error = link
+                elif link == "Via Base" and not verifying:
+                    state = f"Via Base · {reading.signal_dbm:g} dBm" if reading.signal_dbm is not None else link
+                    shade = "good"
+            status.setText(error or state)
+            status.setStyleSheet(f"color: {health_color('bad' if error else shade)};")
+        links = sum(monitor.link(key)[1] is not None for key in AWAY_STATIONS)
+        devices = {end.mac for r in monitor.radios.values()
+                   for end in [r.managed, *(p for p, _ in r.links)] if end and end.mac}
+        summary = f"{links} / 4 links up"
+        if devices:
+            summary += f"   ·   {len(devices)} radio{'s' if len(devices) != 1 else ''} identified"
+        self.summary.setText(summary)
+
+    def approve(self, station):
+        radio = self.monitor.radios.get(station)
         if radio:
-            radio.changed.connect(self.update_status)
+            radio.trust()
 
-    def update_status(self):
-        for station, radio in self.panel.radios.items():
-            self.rows[station][3].setText(radio.status)
+    def connect_slots(self, keys):
+        try:
+            addresses = {key: row[0].text().strip() for key, row in self.rows.items()}
+            self.monitor.configure(addresses, self.username.text().strip(), self.password.text())
+            self.password.clear()
+            self.username.setModified(False)
+            for key in keys:
+                self.monitor.connect_radio(key)
+        except ValueError as error:
+            self.monitor.notice = str(error)
+        self.refresh()
 
     def toggle(self, station):
-        address, username, password, status, _ = self.rows[station]
-        if station in self.panel.radios:
-            self.panel.disconnect_radio(station)
+        if station in self.monitor.radios:
+            self.monitor.disconnect_radio(station)
         else:
-            try:
-                self.panel.connect_radio(station, address.text().strip(), username.text().strip(), password.text())
-            except ValueError as error:
-                status.setText(str(error))
-                return
-            password.clear()
-        self.update_row(station)
+            self.connect_slots([station])
+
+    def done(self, result):
+        self.password.clear()
+        super().done(result)

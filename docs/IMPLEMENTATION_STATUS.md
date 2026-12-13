@@ -8,11 +8,11 @@ The station network works independently of the rocket firmware. Use **Missions**
 | --- | --- |
 | Station connections | Telemetry and Video roles report their own status. Network details shows the listening port, including any fallback selected after a conflict. Base can assign station numbers and antenna locations. |
 | Telemetry | Base can display a specific receiver or use Best connection. Observations retain the receiver identity, timing and original data. |
-| Operator messages | Use **Messages** to send text from Base to one or more Away stations. Away can send to Base. Each receiving app confirms delivery. Operators use handheld radios for voice. |
+| Operator messages | Base can message one or more Away stations. Away can reply to Base. Each receiving app confirms delivery. **Messages** controls status-bar alerts and background desktop notifications. Operators use handheld radios for voice. |
 | Video | Base receives H.264 previews and primary streams over SRT. Double-click an Away thumbnail to promote its channel. |
 | Antenna control | In the main Base telemetry window, select a GS below Diagnostics. **Take control** gives Base control of that antenna. Away can request its return. Control reverts to Away on disconnect or after three seconds without renewal. |
 | Antenna orientation | Virtual pointers report simulated angles. Physical pointers show the last target sent by Away. Hold ends tracking updates. A move already in progress may continue. |
-| LTU-XR | In **Radios…**, assign a management address to each GS. Green shows capacity, orange shows usage, and the GS color and dBm value show signal strength. Station heartbeat RTT measures the application link. |
+| LTU-XR | The top-bar **LTU-XR** window shows the managed radio and associated peer, signal at both ends, capacity and traffic. The operator can mark the physical end. The Base dashboard shares these readings. Station heartbeat RTT measures the application link. |
 
 Other workspaces support local recordings and replay, portable flights, OpenRocket simulation, virtual pointer rehearsal and Iris APRS reception through Dire Wolf.
 

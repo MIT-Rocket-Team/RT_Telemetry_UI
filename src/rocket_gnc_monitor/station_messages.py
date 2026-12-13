@@ -5,9 +5,10 @@ import re
 import time
 import uuid
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel, QLineEdit,
-                               QPlainTextEdit, QPushButton, QVBoxLayout)
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFrame, QHBoxLayout,
+                               QLabel, QLineEdit, QPlainTextEdit, QPushButton,
+                               QSizePolicy, QSystemTrayIcon, QVBoxLayout)
 
 
 MAX_LENGTH = 280
@@ -54,6 +55,7 @@ class StationMessages:
         self.bridge = bridge
         self.history = deque(maxlen=100)
         self.unread = 0
+        self.latest_incoming = None
 
     def targets(self):
         runtime = self.bridge.runtime
@@ -97,14 +99,111 @@ class StationMessages:
                     message.received.add(identity(info))
                     return
             return
-        if not valid_text(payload.get("text")):
+        if event["kind"] != "station.message" or not valid_text(payload.get("text")):
             return
         role = "Video" if info["role"] == "video" else "Telemetry"
         sender = f"{station_name(info['station'])} · {role}"
         if not any(msg.key == key and msg.sender == sender for msg in self.history):
-            self.history.append(Message(key, sender, payload["text"]))
+            self.latest_incoming = Message(key, sender, payload["text"])
+            self.history.append(self.latest_incoming)
             self.unread += 1
         self.bridge.runtime.send_direct("station.receipt", {**address(info), "id": key})
+
+
+class MessageAlerts(QFrame):
+    """Non-modal preview. Each network poll announces at most its newest arrival."""
+
+    def __init__(self, window):
+        super().__init__(window.statusBar())
+        self.owner = window
+        self.setObjectName("messageAlert")
+        self.setStyleSheet("""
+            QFrame#messageAlert { background: #153342; border: 1px solid #79d4c8; border-radius: 8px; }
+            QFrame#messageAlert QLabel { background: transparent; color: #f3f9fc; font-size: 13px; }
+            QFrame#messageAlert QLabel#sender { color: #90ebdc; font-weight: bold; }
+        """)
+        self.enabled = True
+        self.latest = None
+        self.tray = None
+        self.timeout = QTimer(self, interval=10000, singleShot=True)
+        self.timeout.timeout.connect(self.dismiss)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(10, 2, 4, 2)
+        row.setSpacing(10)
+        self.sender = QLabel()
+        self.sender.setObjectName("sender")
+        self.open_button = QPushButton("Open messages")
+        self.open_button.clicked.connect(self.open_inbox)
+        close = QPushButton("×")
+        close.setAccessibleName("Dismiss message notification")
+        close.clicked.connect(self.dismiss)
+        for button in (self.open_button, close):
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        row.addWidget(self.sender)
+        self.preview = QLabel()
+        self.preview.setTextFormat(Qt.TextFormat.PlainText)
+        self.preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        row.addWidget(self.preview, 1)
+        row.addWidget(self.open_button)
+        row.addWidget(close)
+        # Keep the alert out of the instrument and control area, even on compact displays.
+        self.setMaximumWidth(820)
+        window.statusBar().insertPermanentWidget(0, self, 1)
+        self.hide()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.update_preview()
+
+    def update_preview(self):
+        if self.latest:
+            self.preview.setText(self.preview.fontMetrics().elidedText(
+                self.latest.text, Qt.TextElideMode.ElideRight, self.preview.width()))
+
+    def open_inbox(self):
+        if self.owner.isMinimized():
+            self.owner.showNormal()
+        self.owner.open_messages()
+
+    def set_enabled(self, enabled):
+        self.enabled = enabled
+        if not enabled:
+            self.dismiss()
+
+    def dismiss(self):
+        self.timeout.stop()
+        self.hide()
+        if self.tray:
+            self.tray.hide()
+
+    def refresh(self, inbox):
+        message = inbox.latest_incoming
+        fresh = message is not self.latest
+        self.latest = message
+        if not inbox.unread or message is None:
+            if self.timeout.isActive():
+                self.dismiss()
+            return
+        if not fresh or not self.enabled:
+            return
+        self.sender.setText(f"{message.sender}   ·   {inbox.unread} unread")
+        self.show()
+        self.update_preview()
+        self.timeout.start()
+        if (QApplication.applicationState() != Qt.ApplicationState.ApplicationActive
+                or not self.owner.isActiveWindow() or self.owner.isMinimized()):
+            self.notify_desktop(message)
+
+    def notify_desktop(self, message):
+        QApplication.alert(self.owner, 10000)
+        if not (QSystemTrayIcon.isSystemTrayAvailable() and QSystemTrayIcon.supportsMessages()):
+            return
+        if self.tray is None:
+            self.tray = QSystemTrayIcon(self.owner.windowIcon(), self)
+            self.tray.messageClicked.connect(self.open_inbox)
+        self.tray.show()
+        self.tray.showMessage(f"Message from {message.sender}", "Open Messages to read the new station message.",
+                              QSystemTrayIcon.MessageIcon.Information, 10000)
 
 
 class MessagesDialog(QDialog):
@@ -163,6 +262,10 @@ class MessagesDialog(QDialog):
         self.hint.setObjectName("muted")
         self.hint.setWordWrap(True)
         layout.addWidget(self.hint)
+        self.notifications = QCheckBox("Notify me of incoming messages")
+        self.notifications.setChecked(parent.message_alerts.enabled)
+        self.notifications.toggled.connect(parent.message_alerts.set_enabled)
+        layout.addWidget(self.notifications)
         self.setWindowTitle("Messages")
         self.refresh()
 
@@ -218,5 +321,5 @@ class MessagesDialog(QDialog):
             position = scroll.value()
             self.thread.setPlainText(body)
             scroll.setValue(scroll.maximum() if at_end else position)
-        if self.isActiveWindow() and self.isVisible():
+        if self.isActiveWindow() and self.isVisible() and not self.isMinimized():
             self.inbox.unread = 0

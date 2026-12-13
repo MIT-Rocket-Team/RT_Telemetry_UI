@@ -10,6 +10,9 @@ on:
       - 'src/rocket_gnc_monitor/mission*'
       - 'src/rocket_gnc_monitor/mission_contracts/**'
       - 'src/rocket_gnc_monitor/station_workspace.py'
+      - 'src/rocket_gnc_monitor/ltu*.py'
+      - 'src/rocket_gnc_monitor/away_connections_panel.py'
+      - 'tests/test_ltu.py'
       - 'tests/test_mission*'
       - 'src/rocket_gnc_monitor/network*'
       - 'src/rocket_gnc_monitor/network/**'
@@ -29,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2022, macos-15, macos-15-intel]
+        os: [ubuntu-24.04, windows-2022, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
@@ -57,7 +60,7 @@ jobs:
           tests/test_mission_contracts.py tests/test_mission_results.py
           tests/test_mission_station.py tests/test_mission_lifecycle.py
           tests/test_mission_network.py tests/test_mission_video.py
-          tests/test_network_runtime.py tests/test_network_ui_integration.py
+          tests/test_network_runtime.py tests/test_network_ui_integration.py tests/test_ltu.py
           tests/test_broadcast_core.py tests/test_broadcast_session.py tests/test_broadcast_mission.py
           tests/test_broadcast_ui.py tests/test_broadcast_obs_presets.py tests/test_obs_bridge.py
           --basetemp=build/mission-desktop-fixtures

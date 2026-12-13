@@ -68,7 +68,7 @@ At Away stations, the antenna controls show current/commanded angles, articulate
 
 ## Away Station Connections
 
-At **Base → Away Station Connections → Radios…**, enter one LTU-XR management IPv4 address, username and password per GS and click **Connect**. Use one endpoint of each point-to-point bridge. Credentials stay in memory for the connection. Closing the dialog keeps polling active. **Disconnect** stops that radio and clears its readings. The dashboard polls each configured radio every two seconds, using the LTU v1.5.7 HTTPS login session. It trusts the radio’s self-signed certificate on first connection for that session.
+Use **LTU-XR** in the top bar to connect Base (192.168.1.20) and GS1–GS4 (192.168.1.21 through .24) with one shared login. Check each new radio's certificate fingerprint and choose **Trust radio**. Select **Remember** to save approved connections on this computer. The status window and Base dashboard share each two-second polling session. The [operator guide](OPERATOR_GUIDE.md) covers manual address overrides and link attribution.
 
 The **LTU-XR** bar shows combined capacity in green against the radio’s reported ideal capacity. Orange fills the used portion from the bottom up, counting transmit and receive traffic once. Hover over the tile for the rates and scale. If ideal capacity is unavailable the current capacity fills the bar. Positive traffic gets at least one pixel when space permits.
 

@@ -2,6 +2,7 @@
 
 import json
 import gc
+from pathlib import Path
 
 import pytest
 from PySide6.QtCore import Qt, QCoreApplication, QEvent
@@ -61,7 +62,7 @@ def test_help_opens_bundled_references(station, monkeypatch):
         path = station.resource_root / "docs" / filename
         assert path.read_bytes().startswith(b"%PDF-")
         actions[title].trigger()
-        assert opened.pop() == str(path)
+        assert Path(opened.pop()) == path
 
 
 def refresh(window):

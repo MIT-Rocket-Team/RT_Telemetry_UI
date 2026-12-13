@@ -1,6 +1,6 @@
 # RT Telemetry UI
 
-The MIT Rocket Team's native **Telemetry UI v1.2.0** for macOS, Windows, and Linux x86-64. This repository contains the application, tests, runtime resources, hardware references, and build scripts. The app launches as `RT_Telemetry_UI.app` on macOS and `RT_Telemetry_UI.exe` on Windows. It uses your existing station settings.
+The MIT Rocket Team's native **Telemetry UI v1.2.1** for macOS, Windows, and Linux x86-64. This repository contains the application, tests, runtime resources, hardware references, and build scripts. The app launches as `RT_Telemetry_UI.app` on macOS and `RT_Telemetry_UI.exe` on Windows. It uses your existing station settings.
 
 ## Station workspaces
 
@@ -34,7 +34,7 @@ Away Telemetry supports simulation and recorded-flight workflows.
 
 **Current telemetry roll/pitch/yaw fields are cumulative body-gyro integrals, not Euler attitude.** The compact rocket pane preserves these numeric readouts and shows a muted neutral model labelled **ORIENTATION UNAVAILABLE**. It rotates only when an adapter provides an explicitly validated orientation, or when the operator selects an OpenRocket reference. Current telemetry also lacks confirmed motor-burning/parachute-deployment fields; those remain unknown. The compact view has an upright azimuth slider only. Antenna and full-trajectory views retain orbit/zoom. Away telemetry gives the rocket pane and vertical-profile plot equal height.
 
-Base shows LTU-XR capacity, usage and received signal under **Away Station Connections → Radios…**. Connect one management address per bridge. See the [station guide](docs/V0A_STATION_MODES.md#away-station-connections) for bar scales and signal colors.
+Base shows LTU-XR capacity, usage and received signal under **Away Station Connections → Radios…**. Use the shared login for Base (`192.168.1.20`) and GS1–GS4 (`192.168.1.21` through `192.168.1.24`). Each radio accepts a manual IPv4 override. See the [station guide](docs/V0A_STATION_MODES.md#away-station-connections) for bar scales and signal colors.
 
 Base and GS1–GS4 share telemetry, video, station configuration and antenna status through a mission. Use **Messages** for text from Base to selected Away stations or from Away to Base. Voice uses handheld radios. The legacy direct LAN panel exchanges read-only snapshots with one peer. Iris APRS reception uses an external Dire Wolf KISS TCP service.
 

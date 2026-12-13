@@ -26,7 +26,7 @@
 \fancyhf{}
 \fancyhead[L]{\small\sffamily\color{muted}MIT ROCKET TEAM / TELEMETRY UI}
 \fancyhead[R]{\small\sffamily\color{muted}Developer reference}
-\fancyfoot[L]{\small\sffamily Developer reference  /  1.2.0}
+\fancyfoot[L]{\small\sffamily Developer reference  /  1.2.1}
 \fancyfoot[R]{\small\sffamily\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \setlength{\parindent}{0pt}
@@ -84,7 +84,7 @@
 \vspace{0.55cm}
 {\Large Codebase architecture, ownership and extension points\par}
 \vspace{0.7cm}
-{\large Desktop 1.2.0\quad / \quad 12 December 2026\par}
+{\large Desktop 1.2.1\quad / \quad 13 December 2026\par}
 \vspace{0.8cm}
 \hrule height 1pt
 \vspace{0.5cm}
@@ -275,7 +275,7 @@ Main Base layout & \code{build_main_base_workspace} constructs the header and re
 Site coordinates & \code{StationCoordinates} in \code{location_ui.py} edits the Base launch pad or the Away antenna table center. Changing formats preserves the stored point.\\
 Away ownership & \code{refresh_away_owner} reports the GS identity and request state. The controller also checks ownership for actions invoked by shortcuts.\\
 Away text size & \code{update_away_text} scales both telemetry and GPS tables. The slider saves \code{away_text_px} in the instance's \code{station-layout.json}.\\
-Station health & \code{away_connection_health.py} models health. \code{away_connections_panel.py} renders the tiles. \code{ltu.py} owns the per-radio HTTPS session and parsed readings.\\
+Station health & \code{away_connections_panel.py} maps direct and Base reports to GS tiles. \code{ltu.py} polls each radio. \code{ltu_keychain.py} stores one account and verified certificates in the OS credential store.\\
 Plots and tables & \code{plot_controls.py}, \code{plot_header.py} and \code{table_cells.py} centralize repeated behavior. Keep visible history clearing independent from the recorder and source data.\\
 Settings and Help & \code{settings_ui.py} edits preferences. \code{ui.py} registers Help actions against files under \code{resource_root}. The two PDF actions dispatch local file URLs to the operating system.\\
 \bottomrule
@@ -572,9 +572,9 @@ Verify the package using \code{scripts/verify_package.py}. Inspect the manifest 
 \toprule
 Consumer & Value and owner for this edition\\
 \midrule
-Desktop and manifest & \code{1.2.0} in \code{__init__.py}. The build driver records the application version in the packaged manifest.\\
-Python packaging & \code{1.2.0} in \code{pyproject.toml} and the project entry of \code{uv.lock}.\\
-macOS bundle & \code{CFBundleShortVersionString} is \code{1.2.0} and \code{CFBundleVersion} is \code{10200.4} in the PyInstaller specification.\\
+Desktop and manifest & \code{1.2.1} in \code{__init__.py}. The build driver records the application version in the packaged manifest.\\
+Python packaging & \code{1.2.1} in \code{pyproject.toml} and the project entry of \code{uv.lock}.\\
+macOS bundle & \code{CFBundleShortVersionString} is \code{1.2.1} and \code{CFBundleVersion} is \code{10201.2} in the PyInstaller specification.\\
 Update feed & GitHub release tags carry a leading \code{v}. A branch push and local build leave the feed at its published version.\\
 \bottomrule
 \end{tabularx}

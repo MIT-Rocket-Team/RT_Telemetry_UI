@@ -71,7 +71,7 @@ The validator requires finite scalar-first quaternion components with norm withi
 
 `network_bridge.py` owns mission discovery, source selection, station configuration and the video receiver. `network/media_receiver.py` delivers SRT frames to `video_wall.py` on the GUI thread. Each station/channel pair is validated before display. Promotion replaces only the matching large channel.
 
-`pointer_link.py` manages control ownership on live Telemetry subscriptions. `station_messages.py` handles transient text and delivery receipts for both station roles. The main Base dashboard polls configured LTU-XR addresses for capacity, usage and RSSI. Analog receiver tuning and board switch packets still need device interfaces.
+`pointer_link.py` manages control ownership on live Telemetry subscriptions. `station_messages.py` handles transient text and delivery receipts. On each network refresh, `MessageAlerts` announces the latest new unread message once. `RadioMonitor` in `away_connections_panel.py` owns the session's LTU-XR connections across workspace roles. The status window and Base tiles share a single account and independent pinned HTTPS sessions. The credential store in `ltu_keychain.py` binds each verified certificate to its configured IP. The poller never contacts an address learned solely from a status response. `RadioMonitor.link` uses either a direct reading or an unambiguous address match from Base. Analog receiver tuning and board switch packets still need device interfaces.
 
 ## Tests and build ownership
 
