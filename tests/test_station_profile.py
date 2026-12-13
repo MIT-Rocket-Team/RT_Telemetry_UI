@@ -146,16 +146,16 @@ def test_launch_identity_accepts_new_name_and_preserves_existing_saved_profiles(
     assert "--site {launch,away1,away2,away3,away4}" in help_text
 
 
-def test_launch_v2_keeps_launch_hardware_and_round_trips_only_nondefault_display_mode(tmp_path):
+def test_legacy_launch_v2_migrates_to_standard_base(tmp_path):
     original = StationProfile("base", "telemetry", "iris", "urrg")
     profile = profile_for_layout("launch-v2", original)
     assert profile.station == "base"
     assert profile.station_label == "Base station"
-    assert profile.layout == "launch_v2"
+    assert profile.layout == "base"
     assert profile.window_title == "Base Station Telemetry (Iris)"
     assert profile.telemetry_targets == original.telemetry_targets
     assert profile.local_channels == original.local_channels
-    assert profile.to_dict() == {**original.to_dict(), "display_mode": "launch_v2"}
+    assert StationProfile.from_dict({**original.to_dict(), "display_mode": "launch_v2"}) == original
     assert "display_mode" not in original.to_dict()
     save_startup_choices(profile, tmp_path, True)
     assert load_startup_choices(tmp_path) == (profile, True)
@@ -164,9 +164,11 @@ def test_launch_v2_keeps_launch_hardware_and_round_trips_only_nondefault_display
     assert dataclasses.replace(profile, role="video").layout == "video"
 
 
-def test_cli_launch_v2_preserves_vehicle_and_site_and_explicit_away_resets_layout(tmp_path):
+def test_cli_retires_launch_v2_and_preserves_remembered_vehicle_and_site(tmp_path):
+    with pytest.raises(SystemExit):
+        argument_parser().parse_args(["--station", "launch-v2"])
     args = argument_parser().parse_args([
-        "--station", "launch-v2", "--vehicle", "iris", "--launch-site", "urrg", "--skip-setup",
+        "--station", "base", "--vehicle", "iris", "--launch-site", "urrg", "--skip-setup",
     ])
     profile = resolve_profile(args, tmp_path)
     assert profile == StationProfile("base", "telemetry", "iris", "urrg", "launch_v2")

@@ -11,7 +11,7 @@ from pathlib import Path
 import time
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, QEvent, QUrl
+from PySide6.QtCore import Qt, QEvent, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QImage, QPixmap, QIcon, QKeySequence, QFont
 from PySide6.QtWidgets import (
     QMainWindow,
@@ -40,10 +40,15 @@ from PySide6.QtWidgets import (
     QTabWidget,
     QSizePolicy,
     QAbstractItemView,
+    QAbstractSlider,
+    QAbstractSpinBox,
+    QComboBox as NativeComboBox,
+    QTabBar,
+    QTextEdit,
     QTextBrowser,
     QApplication,
 )
-from .controller import Controller
+from .controller import Controller, PLAYBACK_RATES, POINTER_JOGS
 from .domain import Mission, finite, validate_wind, wind_from
 from .devices import ports, serial_device_key
 from .media import WIDTH, HEIGHT, camera_devices
@@ -226,7 +231,7 @@ class MissionDialog(QDialog):
             self.fields["site_configured"].toggled.connect(self.pointer_location.update_preview)
             self.location.preset_selected.connect(self.pointer_location.update_preview)
             self.location.preset.currentIndexChanged.connect(
-                lambda: self.pointer_location.set_urrg_available(self.location.preset.currentData() == "URRG")
+                lambda: self.pointer_location.set_launch_site(self.location.preset.currentData())
             )
         note = label(
             "Base station has no local antenna pointer. Select an away-station pointer in the communication panel; its location is configured at that away station."
@@ -500,6 +505,11 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self.quit_action)
         # Native application-menu and OS quit requests must run the same cleanup.
         QApplication.instance().aboutToQuit.connect(self.close)
+        self._held_arrow = None
+        self._arrow_timer = QTimer(self)
+        self._arrow_timer.setSingleShot(True)
+        self._arrow_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._arrow_timer.timeout.connect(self._repeat_arrow)
         QApplication.instance().installEventFilter(self)
         menu = self.menuBar().addMenu("Serial controls")
         self.legacy_actions = {}
@@ -522,6 +532,8 @@ class MainWindow(QMainWindow):
         ]
         for key, title, shortcut, callback in definitions:
             action = QAction(title, self)
+            if key in ("up", "down", "left", "right", "zero"):
+                action.setAutoRepeat(False)
             action.setShortcut(QKeySequence(shortcut))
             action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
             action.triggered.connect(callback)
@@ -532,8 +544,104 @@ class MainWindow(QMainWindow):
         window = QApplication.activeModalWidget() or QApplication.activeWindow() or self
         window.close()
 
+    def pointer_key_action(self, watched, event):
+        key = {Qt.Key.Key_Up: "up", Qt.Key.Key_Down: "down", Qt.Key.Key_Left: "left",
+               Qt.Key.Key_Right: "right", Qt.Key.Key_0: "zero"}.get(event.key())
+        if not key or QApplication.activeModalWidget() or QApplication.activePopupWidget():
+            return None
+        window = QWidget.window(watched)
+        if window is not self and window is not getattr(self, "companion", None):
+            return None
+        preview = getattr(self, "pointer_preview", None)
+        actions = preview.controls.shortcuts if preview else self.legacy_actions
+        action = actions.get(key)
+        if not action or not action.isVisible() or not action.isEnabled():
+            return None
+        # Native arrow events may include KeypadModifier even on a laptop.
+        modifiers = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        modified = modifiers == Qt.KeyboardModifier.ControlModifier or (
+            sys.platform == "darwin" and modifiers == Qt.KeyboardModifier.MetaModifier
+        )
+        if not modified:
+            if modifiers != Qt.KeyboardModifier.NoModifier or key == "zero":
+                return None
+            # Leave cursor and selection navigation to the focused control,
+            # including when the event bubbles up from its viewport.
+            focus = window.focusWidget() or watched
+            while focus is not None and focus is not window:
+                if isinstance(focus, (QLineEdit, QAbstractSpinBox, QAbstractSlider, NativeComboBox,
+                                      QAbstractItemView, QTextEdit, QPlainTextEdit, QTabBar)):
+                    return None
+                focus = focus.parentWidget()
+        return action
+
+    def _arrow_target(self):
+        preview = getattr(self, "pointer_preview", None)
+        if preview:
+            link = preview.link()
+            if link and link.controlled and link.target == preview.displayed_target:
+                return link, link.target
+        else:
+            c = self.controller
+            if c.pointer_connected and not c.pointer_remote:
+                return c.mode, c.workers.get("pointer")
+        return None
+
+    def _stop_arrow(self):
+        self._held_arrow = None
+        self._arrow_timer.stop()
+
+    def _repeat_arrow(self):
+        if not self._held_arrow:
+            return
+        window, _, _, action, target = self._held_arrow
+        if (not window.isActiveWindow() or QApplication.activeModalWidget() or QApplication.activePopupWidget()
+                or self._arrow_target() != target or not action.isVisible()):
+            return self._stop_arrow()
+        preview = getattr(self, "pointer_preview", None)
+        if preview:
+            link = preview.link()
+            if link.error:
+                return self._stop_arrow()
+            busy = link.pending or link.status.get("controls", {}).get("busy")
+        else:
+            busy = self.controller.pointer_pending
+        # Only the held key survives a busy interval. Never accumulate missed steps.
+        if busy:
+            self._arrow_timer.start(20)
+        elif action.isEnabled():
+            self._arrow_timer.start(100)
+            action.trigger()
+        elif not preview and self.controller.pointer_connected and not self.controller.pointer_remote:
+            # The local action is re-enabled on the next instrument refresh.
+            self._arrow_timer.start(20)
+        else:
+            self._stop_arrow()
+
     def eventFilter(self, watched, event):
+        if self._held_arrow:
+            window, key, modified, _, _ = self._held_arrow
+            if event.type() == QEvent.Type.KeyRelease and not event.isAutoRepeat():
+                if event.key() == key or (modified and event.key() in (Qt.Key.Key_Control, Qt.Key.Key_Meta)):
+                    self._stop_arrow()
+            elif (event.type() in (QEvent.Type.ApplicationDeactivate, QEvent.Type.MouseButtonPress)
+                  or (event.type() in (QEvent.Type.WindowDeactivate, QEvent.Type.Hide) and watched is window)
+                  or (event.type() == QEvent.Type.FocusOut and watched is window.focusWidget())
+                  or (event.type() == QEvent.Type.KeyPress and not event.isAutoRepeat() and event.key() != key)):
+                self._stop_arrow()
         if event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress) and isinstance(watched, QWidget):
+            action = self.pointer_key_action(watched, event)
+            if action is not None:
+                event.accept()
+                if event.type() == QEvent.Type.KeyPress and not event.isAutoRepeat():
+                    self._stop_arrow()
+                    target = self._arrow_target()
+                    if event.key() != Qt.Key.Key_0 and target is not None:
+                        modified = bool(event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier)
+                        self._held_arrow = QWidget.window(watched), event.key(), modified, action, target
+                        self._arrow_timer.start(190)
+                    action.trigger()
+                return True
             parent = watched
             while parent is not None and parent is not self:
                 parent = parent.parentWidget()
@@ -951,7 +1059,7 @@ class MainWindow(QMainWindow):
         self.virtual_reset = button("Rewind", lambda: self.guard(self.rewind_virtual_trajectory))
         row.addWidget(self.virtual_reset)
         self.virtual_speed = QComboBox()
-        for rate in (0.25, 0.5, 1, 2, 4):
+        for rate in PLAYBACK_RATES:
             self.virtual_speed.addItem(f"{rate:g}×", rate)
         self.virtual_speed.setCurrentIndex(2)
         self.virtual_speed.currentIndexChanged.connect(self.set_virtual_speed)
@@ -988,10 +1096,12 @@ class MainWindow(QMainWindow):
         column.addWidget(self.point_button)
         self.pointer_controls.extend([self.azimuth, self.elevation, self.point_button])
         row = QHBoxLayout()
-        for title, az, el in [("←", -5, 0), ("→", 5, 0), ("↓", 0, -5), ("↑", 0, 5)]:
+        self.jog_buttons = {}
+        for key, (title, az, el) in POINTER_JOGS.items():
             control = button(
                 title, lambda checked=False, a=az, e=el: self.guard(lambda: self.controller.jog(a, e))
             )
+            self.jog_buttons[key] = control
             row.addWidget(control)
             self.pointer_controls.append(control)
         column.addLayout(row)
@@ -1868,18 +1978,17 @@ class MainWindow(QMainWindow):
         self.control_readiness.setStyleSheet(f"color: {COLORS['accent' if live_ready else 'gold']};")
         for control in self.pointer_controls:
             control.setEnabled(pointer_ready and (not c.pointer_pending or c.virtual_pointer is not None))
-            control.setToolTip("Base controls this pointer" if c.pointer_remote else
-                               "" if pointer_ready else "Connect the antenna pointer.")
+            if control in self.jog_buttons.values() and pointer_ready:
+                key = next(k for k, btn in self.jog_buttons.items() if btn is control)
+                shortcut = self.legacy_actions[key].shortcut().toString(QKeySequence.SequenceFormat.NativeText)
+                control.setToolTip(f"Move {key} 5° ({shortcut})")
+            else:
+                control.setToolTip("Base controls this pointer" if c.pointer_remote else
+                                   "" if pointer_ready else "Connect the antenna pointer.")
         self.zero_button.setEnabled(
             pointer_ready and (not c.pointer_pending or c.virtual_pointer is not None)
         )
-        can_track = False
-        if pointer_ready and not c.virtual_pointer and c.ground_connected and c.polling:
-            try:
-                c.tracking_target()
-                can_track = True
-            except ValueError:
-                pass
+        can_track = pointer_ready and not c.virtual_pointer and not c.tracking_unavailable()
         self.track_button.setText("Start tracking")
         self.track_button.setEnabled(can_track and not c.tracking and not c.pointer_pending)
         # Hold remains available to cancel queued work even while other controls relock.

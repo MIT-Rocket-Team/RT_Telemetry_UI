@@ -26,7 +26,7 @@
 \fancyhf{}
 \fancyhead[L]{\small\sffamily\color{muted}MIT ROCKET TEAM / TELEMETRY UI}
 \fancyhead[R]{\small\sffamily\color{muted}Station LAN 1.0}
-\fancyfoot[L]{\small\sffamily Station communication protocol  /  1.2.0-beta.3}
+\fancyfoot[L]{\small\sffamily Station communication protocol  /  1.2.0}
 \fancyfoot[R]{\small\sffamily\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \setlength{\parindent}{0pt}
@@ -84,7 +84,7 @@
 \vspace{0.55cm}
 {\Large Base and Away station interfaces, data flows and timing\par}
 \vspace{0.7cm}
-{\large Station LAN 1.0\quad / \quad Application 1.2.0-beta.3\quad / \quad 9 December 2026\par}
+{\large Station LAN 1.0\quad / \quad Application 1.2.0\quad / \quad 12 December 2026\par}
 \vspace{0.8cm}
 \hrule height 1pt
 \vspace{0.5cm}
@@ -549,7 +549,7 @@ A slow subscriber closes with 1013. Source ingress overflow marks an ingestion g
 \bottomrule
 \end{tabularx}
 ~\\[1em]
-Hardware objects require \code{availability} (\code{unsupported}, \code{disconnected}, \code{connected} or \code{error}), \code{changed_mono_ms} as a counter and \code{reason} as text. The bridge normally samples status every 0.5 seconds. It can request an earlier update after a control event. State changes are journaled.
+Hardware objects require \code{availability} (\code{unsupported}, \code{disconnected}, \code{connected} or \code{error}), \code{changed_mono_ms} as a counter and \code{reason} as text. The bridge normally samples status every 0.5 seconds. Pointer acknowledgements and changes in owner, generation or device readiness enter the status journal immediately upon sampling.
 
 \subtopic{Heartbeat exchange}
 After synchronization the server sends a \code{heartbeat} every second. Its payload includes \code{counter}, \code{source_mono_ms}, \code{head_event_seq}, \code{boot_id}, per-vehicle \code{source_ages_ms} and \code{rtt_ms}. A client echoes the counter in a \code{heartbeat.ack} payload on that same socket. Both envelopes carry a null event sequence.
@@ -748,10 +748,12 @@ A connected Away pointer extends the hardware status in \code{status.pointer}. T
 \code{stamp} & Away monotonic milliseconds as a counter. Base echoes this value in direct requests.\\
 \code{sequence} & Last handled action sequence, initially zero. Renewals update the receive high-water mark separately.\\
 \code{feedback} & Empty string on a handled action without an application error, or an error description of at most 512 characters.\\
+\code{controls} & Optional object. Its presence enables directional input. \code{busy}, \code{gps_ready} and \code{gps_frozen} are Boolean. \code{track_reason} is empty when ready or explains the missing prerequisite in up to 256 characters.\\
+\code{controls.playback} & Null unless a virtual trajectory is available. Contains \code{start}, \code{time} and \code{end} in seconds, a \code{speed} multiplier and Boolean \code{playing}. The time lies within the inclusive start and end bounds.\\
 \bottomrule
 \end{tabularx}
 ~\\[1em]
-Base binds the preview to station, node, boot and generation. An unavailable pointer, an expired status or a changed identity clears the old target. A stale control dialog closes. A physical pose stays unavailable until the station has a target to report.
+Base binds the preview to station, node, boot and generation. An unavailable pointer, an expired status or a changed identity clears the old target. The inline controls disable when ownership ends. A physical pose stays unavailable until the station has a target to report.
 \source{\code{pointer_link.py}, \code{network/protocol.py} (\code{validate_pointer_status}), \code{pointer_panel.py}.}
 
 \topic{Control handoff and lease expiry}
@@ -780,6 +782,9 @@ Base binds the preview to station, node, boot and generation. An unavailable poi
 \code{point} & Carry a two-number \code{angles} array in degrees. Away validates the local route and uses its manual-pointing path. Other actions use null angles.\\
 \code{track}, \code{hold} & Start local tracking subject to Away's local checks, or stop generating tracking targets. A previously dispatched move may continue.\\
 \code{zero} & Invoke the Away controller's reference operation. The reported target is still a software value.\\
+\code{left}, \code{right},\newline \code{up}, \code{down} & Jog one axis by five degrees. Away checks the last physical target and the configured limits before accepting a move.\\
+\code{freeze}, \code{unfreeze} & Select the current Away ground GPS sample or release that selection. Repeating the same request leaves the selection unchanged.\\
+\code{follow}, \code{rewind},\newline \code{seek}, \code{speed} & Virtual only. Follow the Away trajectory or pause at its start. For seek, \code{value} is an in-range time in seconds. For speed, \code{value} is 0.25, 0.5, 1, 2 or 4. Hold pauses playback.\\
 \code{release} & End tracking, return ownership and rotate the generation. Away can again use local manual controls.\\
 \bottomrule
 \end{tabularx}

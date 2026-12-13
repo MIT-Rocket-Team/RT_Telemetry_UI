@@ -25,6 +25,13 @@ On a trusted LAN, live applications exchange transient WebSocket events addresse
 
 ## Serial protocol
 
+The live barometric altitude at payload offset 59 is AGL relative to the launch site.
+The FC wire unit is still unconfirmed. `LIVE_BARO_METERS_PER_UNIT` in
+`src/rocket_gnc_monitor/devices.py` provisionally uses 1.0. When the FC code
+arrives, set this factor to the number of meters per transmitted unit.
+The live decoder converts once, before publishing `baro_altitude.value_m`
+with datum `agl_launch`. GPS height, raw bytes and display units are independent.
+
 Mission observations explicitly marked `state_schema=zephyrus-v1` retain the
 Zephyrus FC enum: 0 GROUND_TESTING, 1 PRE_FLIGHT, 2 FLIGHT, 3 APOGEE, 4 MAIN,
 5 END. Canonical `values.state` carries the original decoded `code`, enum `name`,

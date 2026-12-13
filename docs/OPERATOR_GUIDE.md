@@ -1,6 +1,8 @@
 # Operator guide
 
-The startup wizard selects Base or Away 1–4, Telemetry or Video, Balius or Iris, and launch site. Main Base Telemetry shows its instruments in one window without tabs; the optional secondary `launch-v2` layout retains tabs. Away Telemetry is a reduced single-window layout. Video has its own workspace. Remembering setup is optional and off by default. See [station modes](V0A_STATION_MODES.md) for receiver routing, URRG presets and Iris-only APRS.
+The startup wizard selects Base or Away 1–4, Telemetry or Video, Balius or Iris, and launch site. Main Base Telemetry shows its instruments in one window without tabs. Away Telemetry is a reduced single-window layout. Video has its own workspace. Remembering setup is optional and off by default. See [station modes](V0A_STATION_MODES.md) for receiver routing, URRG presets and Iris-only APRS.
+
+**FAR** uses the launch pad from the Iris iteration 6 simulation. The separate launch marker and GS1–GS4 positions are estimates from slide 380 of the Iris CDR, recorded at 100 m grid resolution. Verify the actual station positions before field use and set elevations separately. Saved missions retain their own coordinates.
 
 ## Updating Telemetry UI
 
@@ -68,8 +70,12 @@ Each selected station receives the text on its connected Telemetry and Video app
 
 1. Join the same live mission from the main Base telemetry window and the Away telemetry window. Connect a virtual or physical pointer at Away.
 2. Beneath **Diagnostics**, choose a GS in **Antenna**. Check the station number and owner. **Virtual** shows simulated orientation. **Target** shows the last angles sent to a physical pointer. Measured position requires pointer feedback.
-3. Choose **Take control**, then **Controls…**. The dialog names the controlled GS. While Base has control, the selector stays locked and Away can still hold or disconnect. Tracking uses the Away station’s local telemetry. **Hold** ends further tracking updates. A move already in progress may continue.
+3. Choose **Take control**. The selected GS and current owner appear above the antenna graphic. Use the controls on the right. While Base has control, the selector stays locked and Away can still hold or disconnect. Tracking uses the Away station’s local telemetry. **Hold** ends further tracking updates. A move already in progress may continue.
 4. Away can choose **Request control back**. Base sees the request and clicks **Return**. Control also returns to Away after three seconds without a renewal or when the pointer disconnects. Resume tracking explicitly.
+
+The four arrows move one axis by 5° per press. **Zero** is in the middle. With the station window focused, use the arrow keys. While editing angles or navigating a table, press **⌘ + arrow** on macOS or **Ctrl + arrow** on Windows. Use the same modifier with **0** for Zero. The **Antenna** menu shows the shortcuts, station location and the physical pointer’s GPS lock. Base shortcuts work only while Base owns the selected antenna.
+
+For a virtual pointer, **Track** follows the reference trajectory loaded on Away. **Hold** pauses it. Rewind, the time slider and playback speed appear when the Away location and trajectory are ready. Hover over Track to see what is missing.
 
 ## Away virtual antenna pointer and trajectory rehearsal
 
@@ -195,3 +201,7 @@ Open the folder in Sessions. Play/pause, seek, 0.1-second step and 0.25×–4× 
 Video uses host timing, not exposure timestamps. A positive mission video offset delays video; a negative offset advances it. Paused seek decodes one frame for each recorded stream. Each active channel retains separate segment directories and replay timing; all recorded channels are included in saved flight files. Older single-video recordings open in Digital. A panel's Stop also pauses that replay feed until the next seek or playback restart. Reconnect creates a new segment directory for that stream. A crash may lose the active video segment and uncommitted telemetry while finalized data remain recoverable.
 
 Import telemetry CSV converts the audited legacy monitor layout into a replay session, retaining the original file, extra columns and quality limitations. Other CSV layouts are rejected; raw packet checksums are unavailable for CSV imports. Serial reconnect is manual. New vehicle actuator feedback requires a new verified wire contract.
+
+## Site coordinates
+
+The Telemetry header edits the **launch pad** on Base and the **center of the antenna rotating table** at each Away station. Choose **MGRS** or **Lat/Lon**, enter the grid reference or decimal latitude followed by longitude, and press **Enter**. **Esc** restores the last applied position. Switching formats preserves precision. Set elevations separately in Mission profile.

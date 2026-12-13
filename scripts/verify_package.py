@@ -228,7 +228,7 @@ def main():
             "flight",
             [
                 "--flight-smoke",
-                "--station", "launch-v2",
+                "--station", "base",
                 "--data-dir",
                 str(output / "flight"),
                 "--screenshot",
@@ -256,7 +256,7 @@ def main():
             [
                 "--flight-3d-smoke",
                 str(output / "simulation" / "trajectory.csv"),
-                "--station", "launch-v2",
+                "--station", "away",
                 "--data-dir",
                 str(output / "flight-3d"),
             ],

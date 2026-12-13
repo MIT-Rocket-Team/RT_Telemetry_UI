@@ -27,7 +27,7 @@ from .domain import finite
 from .display_units import DisplayUnits
 from .rocket_protocol import PHASE_ENUM, legacy_values
 from .table_cells import clear_cells, set_cell
-from .widgets import COLORS
+from .widgets import COLORS, RED_ACTION_STYLE
 
 
 def card(title):
@@ -104,17 +104,12 @@ class RocketPanel(QWidget):
         self.guard(lambda: self.c.send_rocket(command, value))
 
     def configure_base_controls(self):
-        """Apply the main Base workspace controls without changing Launch v2."""
+        """Apply the Base workspace controls."""
         self.base_controls = True
         self.buttons["pd_activate"].setText("Activate Controls")
         advance = self.buttons["advance_state"]
         advance.setObjectName("danger")
-        advance.setStyleSheet(
-            "QPushButton { background: #b62f35; color: white; border: 1px solid #e45d64; }"
-            "QPushButton:hover { background: #cd3940; }"
-            "QPushButton:pressed { background: #91242a; }"
-            "QPushButton:disabled { background: #622e34; color: #bca2a5; border-color: #87424a; }"
-        )
+        advance.setStyleSheet(RED_ACTION_STYLE)
         self.set_controls_enabled()
 
     def advance_transition(self):

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
 
 from .domain import Mission
 from .location_ui import LaunchLocation
-from .site_presets import URRG_STATION_MGRS
+from .site_presets import FAR_STATION_MGRS, URRG_STATION_MGRS
 from .widgets import ComboBox
 
 
@@ -85,7 +85,10 @@ class StationAssignmentsDialog(QDialog):
         form.addRow("WGS84 ellipsoid altitude", self.altitude)
         preset = QPushButton("Use URRG location for selected GS")
         preset.clicked.connect(self.use_urrg)
-        form.addRow(preset)
+        far = QPushButton("Use estimated FAR location for selected GS")
+        far.setToolTip("From Iris CDR slide 380. Verify the position and enter the station altitude separately.")
+        far.clicked.connect(lambda: self.use_station_location(FAR_STATION_MGRS))
+        form.addRow(preset, far)
         outer.addLayout(form)
         note = QLabel(
             "Changing the station number restarts the remote view and disconnects its local devices. "
@@ -173,8 +176,11 @@ class StationAssignmentsDialog(QDialog):
         self.altitude.setEnabled(enabled and not bool(self._pending))
 
     def use_urrg(self):
+        self.use_station_location(URRG_STATION_MGRS)
+
+    def use_station_location(self, locations):
         index = self.station.currentData()[-1]
-        code = URRG_STATION_MGRS[f"away{index}"]
+        code = locations[f"away{index}"]
         self.update_location.setChecked(True)
         self.location.format.setCurrentIndex(self.location.format.findData("mgrs"))
         self.location.mgrs.setText(code)

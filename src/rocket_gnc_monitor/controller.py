@@ -23,6 +23,9 @@ from .rocket_protocol import rocket_packet, legacy_values
 from .settings import AppSettings
 from .virtual_pointer import VirtualPointer, VirtualFlight, VIRTUAL_POINTER_DEVICE
 
+POINTER_JOGS = {"left": ("←", -5, 0), "right": ("→", 5, 0), "down": ("↓", 0, -5), "up": ("↑", 0, 5)}
+PLAYBACK_RATES = (0.25, 0.5, 1, 2, 4)
+
 
 @dataclass
 class VideoStream:
@@ -375,7 +378,13 @@ class Controller(QObject):
             raise ValueError("Trajectory rehearsal requires the virtual pointer connection")
         flight = self.virtual_flight
         if flight and flight.angles and not self.pointer_pending:
-            self.dispatch_pointer(pointer_packet(*flight.angles), flight.angles, "virtual trajectory")
+            # Playback ticks continue after the owner's direct request returns.
+            previous = self._base_input
+            self._base_input = self.pointer_remote
+            try:
+                self.dispatch_pointer(pointer_packet(*flight.angles), flight.angles, "virtual trajectory")
+            finally:
+                self._base_input = previous
 
     def advance_virtual_flight(self, seconds, now):
         flight = self.virtual_flight
@@ -593,7 +602,24 @@ class Controller(QObject):
         if self.pointer_remote and not self._base_input:
             raise ValueError("Base controls this antenna. Request control back to move it locally.")
 
-    def base_pointer_action(self, action, angles=None):
+    def tracking_unavailable(self):
+        if self.virtual_pointer:
+            if not self.mission.pointer_site_configured:
+                return "Set the Away antenna location first"
+            if not self.reference or self.reference.manifest.get("synthetic"):
+                return "Load a georeferenced trajectory at Away first"
+            if self.reference.manifest.get("altitude_datum") != "launch_relative":
+                return "Load a launch-relative trajectory at Away"
+        else:
+            if not self.ground_connected or not self.polling:
+                return "Connect the Away telemetry board and start polling"
+            try:
+                self.tracking_target()
+            except ValueError as exc:
+                return str(exc)
+        return ""
+
+    def base_pointer_action(self, action, angles=None, *, value=None):
         """Run a validated Base request on the Away controller's Qt thread."""
         if not self.pointer_remote or self.mode != "LIVE" or not self.pointer_connected:
             raise ValueError("Base control is inactive")
@@ -603,6 +629,38 @@ class Controller(QObject):
                 self.hold("Base hold")
             elif action == "track":
                 self.start_tracking()
+            elif action in ("follow", "rewind", "seek", "speed"):
+                if not self.virtual_pointer:
+                    raise ValueError("Playback requires a virtual antenna")
+                if action == "follow":
+                    self.start_virtual_trajectory()
+                elif action == "rewind":
+                    self.seek_virtual_trajectory(self.prepare_virtual_flight().start)
+                elif action == "speed" and finite(value) and value in PLAYBACK_RATES:
+                    self.prepare_virtual_flight().speed = value
+                elif action == "seek" and finite(value):
+                    flight = self.prepare_virtual_flight()
+                    if not flight.start <= value <= flight.end:
+                        raise ValueError("Time outside Away trajectory")
+                    self.seek_virtual_trajectory(value)
+                else:
+                    raise ValueError("Invalid playback setting")
+            elif action in ("freeze", "unfreeze"):
+                if self.virtual_pointer:
+                    raise ValueError("GPS lock requires a physical antenna")
+                if (self.frozen_ground is None) == (action == "freeze"):
+                    self.freeze_ground_station()
+            elif isinstance(action, str) and action in POINTER_JOGS:
+                _, da, de = POINTER_JOGS[action]
+                if not self.virtual_pointer:
+                    if self.pointer_pending:
+                        raise ValueError("Waiting for the previous pointer command")
+                    if self.pointer_sent is None:
+                        raise ValueError("Set the Away reference zero before jogging")
+                    az, el = self.pointer_sent
+                    validate_route(self.pointer_sent, ((az + da) % 360, el + de), self.mission)
+                    self.hold("Base manual control")
+                self.jog(da, de)
             elif action == "zero":
                 self.hold("Base zero")
                 self.reference_zero()
@@ -658,6 +716,7 @@ class Controller(QObject):
         self.log("Rocket command requested", self.rocket_commands[command_id])
 
     def freeze_ground_station(self):
+        self._check_pointer_owner()
         if self.board_layout == "launch":
             raise ValueError("The launch station has no local antenna pointer")
         if self.frozen_ground is not None:

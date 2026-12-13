@@ -1,4 +1,5 @@
 """Operator controls for joining an explicit station-network mission."""
+from html import escape
 import json
 import ipaddress
 import re
@@ -8,11 +9,12 @@ import ifaddr
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QValidator
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
-    QDialogButtonBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-    QMessageBox, QPushButton, QSpinBox, QTableWidget,
-    QTabWidget, QTextEdit, QVBoxLayout, QWidget)
+    QDialogButtonBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QMessageBox, QPushButton, QSizePolicy, QSpinBox, QTableWidget,
+    QTabBar, QTextEdit, QVBoxLayout, QWidget)
 
 from .network.missions import make_invite, mission_code, read_invite
+from .network.protocol import STATIONS
 from .table_cells import set_cell
 
 
@@ -46,6 +48,90 @@ class MissionCodeValidator(QValidator):
         return state, value.upper(), min(position, len(value))
 
 
+class MissionCard(QFrame):
+    """Current mission and the two computer slots at each site."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("missionCard")
+        self.setMinimumWidth(380)
+        self.setStyleSheet("""
+            QFrame#missionCard { background: #000000; border: 1px solid #526074; border-radius: 10px; }
+            QFrame#missionCard QLabel { color: #ffffff; background: transparent; border: none; }
+            QLabel#missionHeading { font-size: 11px; font-weight: 600; letter-spacing: 1px; }
+            QLabel#missionName { font-size: 28px; font-weight: 700; }
+            QFrame#missionCard QLabel#computerCount { color: #92f5bc; background: #123124; padding: 4px 10px;
+                border-radius: 11px; font-size: 12px; font-weight: 600; }
+            QFrame#missionCard QLabel#slotLabel { color: #bbc8d9; font-size: 12px; font-weight: 500; }
+        """)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 12, 16, 15)
+        layout.setSpacing(5)
+        heading = QHBoxLayout()
+        caption = QLabel("MISSION")
+        caption.setObjectName("missionHeading")
+        heading.addWidget(caption, 1)
+        self.count = QLabel()
+        self.count.setObjectName("computerCount")
+        heading.addWidget(self.count)
+        layout.addLayout(heading)
+        self.name = QLabel()
+        self.name.setObjectName("missionName")
+        self.name.setTextFormat(Qt.TextFormat.PlainText)
+        self.name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        layout.addWidget(self.name)
+        grid = QGridLayout()
+        grid.setVerticalSpacing(8)
+        grid.setContentsMargins(0, 6, 0, 0)
+        self.indicators = {}
+        for row, (role, title) in enumerate((("telem", "Telemetry"), ("video", "Video")), 1):
+            label = QLabel(title)
+            label.setObjectName("slotLabel")
+            grid.addWidget(label, row, 0)
+            for column, station in enumerate(STATIONS, 1):
+                site = "Base" if station == "launch" else station.upper()
+                if row == 1:
+                    label = QLabel(site)
+                    label.setObjectName("slotLabel")
+                    grid.addWidget(label, 0, column, Qt.AlignmentFlag.AlignCenter)
+                    grid.setColumnStretch(column, 1)
+                indicator = QLabel()
+                indicator.setAccessibleName(f"{site} {title}")
+                indicator.setFixedSize(20, 20)
+                indicator.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                grid.addWidget(indicator, row, column, Qt.AlignmentFlag.AlignCenter)
+                self.indicators[station, role] = indicator
+        layout.addLayout(grid)
+        self._connected = None
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_name()
+
+    def _fit_name(self):
+        self.name.setText(self.name.fontMetrics().elidedText(
+            self.name.accessibleName(), Qt.TextElideMode.ElideRight, self.name.width()))
+
+    def refresh(self, title, connected):
+        if self.name.accessibleName() != title:
+            self.name.setAccessibleName(title)
+            self.name.setToolTip(f"<span>{escape(title)}</span>")
+            self._fit_name()
+        if connected == self._connected:
+            return
+        self._connected = connected
+        self.count.setText(f"{len(connected)} / {len(self.indicators)} connected")
+        for slot, indicator in self.indicators.items():
+            online = slot in connected
+            status = "Connected" if online else "Offline"
+            indicator.setAccessibleDescription(status)
+            indicator.setToolTip(f"{indicator.accessibleName()} · {status}")
+            indicator.setText("✓" if online else "")
+            indicator.setStyleSheet("border-radius: 10px; font-size: 14px; font-weight: 700; " + (
+                "background: #34d47c; color: #072116;" if online else
+                "background: #17212c; border: 1px solid #425267;"))
+
+
 class StationNetworkDialog(QDialog):
     def __init__(self, bridge, parent=None):
         super().__init__(parent)
@@ -53,18 +139,34 @@ class StationNetworkDialog(QDialog):
         self.setWindowTitle("Missions")
         self.resize(820, 580)
         outer = QVBoxLayout(self)
-        tabs = QTabWidget()
-        outer.addWidget(tabs)
+        tabs = QTabBar()
+        tabs.setDrawBase(False)
+        tabs.addTab("Missions")
+        tabs.addTab("Network details")
+        outer.addWidget(tabs, 0, Qt.AlignmentFlag.AlignHCenter)
         mission_page, network_page = QWidget(), QWidget()
-        tabs.addTab(mission_page, "Missions")
-        tabs.addTab(network_page, "Network details")
-        main = QVBoxLayout(mission_page)
+        # Only the visible page sets the height above the shared station table.
+        outer.addWidget(mission_page)
+        outer.addWidget(network_page)
+        network_page.hide()
+        def switch_page(index):
+            pages = (mission_page, network_page)
+            pages[1 - index].hide()
+            pages[index].show()
+
+        tabs.currentChanged.connect(switch_page)
+        content = QHBoxLayout(mission_page)
+        content.setContentsMargins(6, 5, 6, 2)
+        content.setSpacing(16)
+        main = QVBoxLayout()
+        main.setSpacing(8)
+        content.addLayout(main, 1)
+        self.mission_card = MissionCard()
+        content.addWidget(self.mission_card, 1, Qt.AlignmentFlag.AlignTop)
         self.membership = QLabel()
         self.membership.setTextFormat(Qt.TextFormat.PlainText)
         self.membership.setWordWrap(True)
-        identity = QHBoxLayout()
-        identity.addWidget(self.membership)
-        main.addLayout(identity)
+        main.addWidget(self.membership)
         self.create_row = QWidget()
         form = QFormLayout(self.create_row)
         self.title = QLineEdit()
@@ -85,7 +187,8 @@ class StationNetworkDialog(QDialog):
         main.addWidget(self.create_row)
 
         self.browse = QWidget()
-        browse = QFormLayout(self.browse)
+        browse = QGridLayout(self.browse)
+        browse.setColumnStretch(1, 1)
         self.nearby = QComboBox()
         self.nearby.setAccessibleName("Nearby Base missions")
         self.join = QPushButton("Join mission")
@@ -112,7 +215,6 @@ class StationNetworkDialog(QDialog):
         code_row.addWidget(self.join_code)
         code_row.addWidget(self.code_count)
         code_row.addStretch()
-        browse.addRow("Mission code", code_row)
         self.invite = QLineEdit()
         self.invite.setPlaceholderText("Paste a full mission invite link")
         self.invite.setMaxLength(4096)
@@ -124,38 +226,39 @@ class StationNetworkDialog(QDialog):
         invite_row = QHBoxLayout()
         invite_row.addWidget(self.invite, 1)
         invite_row.addWidget(self.lookup)
-        browse.addRow("Nearby missions", choice)
-        browse.addRow("Invite link", invite_row)
+        for row, (title, field, controls) in enumerate((
+            ("Mission code", self.join_code, code_row),
+            ("Nearby missions", self.nearby, choice),
+            ("Invite link", self.invite, invite_row),
+        )):
+            label = QLabel(title)
+            label.setBuddy(field)
+            browse.addWidget(label, row, 0, Qt.AlignmentFlag.AlignVCenter)
+            browse.addLayout(controls, row, 1)
         self.invited = None
         self.message = QLabel()
         self.message.setTextFormat(Qt.TextFormat.PlainText)
         self.message.setWordWrap(True)
-        browse.addRow(self.message)
+        browse.addWidget(self.message, 3, 0, 1, 2)
         main.addWidget(self.browse)
 
-        active = QHBoxLayout()
         self.code = QLabel()
         self.code.setAccessibleName("Mission join code")
         self.code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.code.setStyleSheet("font-family: Menlo, Consolas, monospace; font-size: 18px; "
                                 "font-weight: bold; letter-spacing: 3px; padding: 5px 9px; "
                                 "border: 1px solid #44958e; border-radius: 5px;")
-        identity.addWidget(self.code)
-        identity.addStretch()
+        main.addWidget(self.code, 0, Qt.AlignmentFlag.AlignLeft)
         self.copy_code = QPushButton("Copy code")
-        self.copy_code.setMinimumWidth(110)
         self.copy_code.clicked.connect(self.copy_mission_code)
         self.copy = QPushButton("Copy link")
-        self.copy.setMinimumWidth(110)
         self.copy.setToolTip("Share the full invite with Base addresses for older versions or blocked discovery.")
         self.copy.clicked.connect(self.copy_invite)
         self.leave = QPushButton("Leave mission")
         self.leave.clicked.connect(self.leave_mission)
-        active.addWidget(self.copy_code)
-        active.addWidget(self.copy)
-        active.addWidget(self.leave)
-        active.addStretch()
-        main.addLayout(active)
+        for action in (self.copy_code, self.copy, self.leave):
+            action.setFixedWidth(144)
+            main.addWidget(action, 0, Qt.AlignmentFlag.AlignLeft)
         main.addStretch()
         details_layout = QVBoxLayout(network_page)
         self.status = QLabel()
@@ -193,6 +296,10 @@ class StationNetworkDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(max(24, self.table.fontMetrics().height() + 9))
+        self.table.setMinimumHeight(self.table.horizontalHeader().sizeHint().height()
+                                    + len(self.mission_card.indicators) * self.table.verticalHeader().defaultSectionSize()
+                                    + 2 * self.table.frameWidth())
         self.table.itemSelectionChanged.connect(self.show_details)
         outer.addWidget(self.table, 1)
         self.legacy_join = QPushButton("Join selected simulation or replay")
@@ -201,7 +308,7 @@ class StationNetworkDialog(QDialog):
         details_layout.addWidget(self.legacy_join)
         self.details = QTextEdit()
         self.details.setReadOnly(True)
-        self.details.setMaximumHeight(135)
+        self.details.setMaximumHeight(85)
         details_layout.addWidget(self.details)
         self.archive = QLabel()
         self.archive.setWordWrap(True)
@@ -317,6 +424,9 @@ class StationNetworkDialog(QDialog):
         runtime, config = bridge.runtime, bridge.config
         self.code_count.setText(f"{len(self.join_code.text())} / 8")
         active = bool(runtime.mission_id)
+        self.mission_card.setVisible(active)
+        if active:
+            self.mission_card.refresh(bridge.mission_name, bridge.connected_computers())
         owner = bool(runtime.published_title)
         base = bridge.window.profile.station == "base"
         live = bridge.controller.mode == "LIVE"
@@ -347,7 +457,7 @@ class StationNetworkDialog(QDialog):
                 status = "Connected to Base" if peer.get("synchronized") else "Waiting for Base"
             else:
                 status = config.get("receive_source_mode", "live").title()
-            self.membership.setText(f"{config.get('mission_title') or runtime.mission_id[:8]} · {status}")
+            self.membership.setText(status)
             self.invited = None
             self.join_code.clear()
             self.invite.clear()

@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QButtonGroup, QCheckBox, QLabel, QRadioButton, QVBoxLayout, QWizard, QWizardPage
 
 from .station_profile import StationProfile
-from .site_presets import URRG_LAUNCH_MGRS, URRG_STATION_MGRS
+from .site_presets import LAUNCH_MGRS, STATION_MGRS
 from .widgets import STYLE
 
 
@@ -43,11 +43,10 @@ class StartupWizard(QWizard):
         self.groups = {}
         self.add_choices(
             "station", "01 / STATION", "Where is this computer?",
-            "Choose the launch-site display layout or one of the four away stations.",
-            [("base", "Base station", "One display · no tabs · one telemetry board · four LTU-XR links"),
-             ("launch_v2", "Base station · Launch v2", "One display · same launch-site hardware · no local pointer")]
+            "Choose Base or one of the four Away stations.",
+            [("base", "Base station", "One display · no tabs · one telemetry board · four LTU-XR links")]
             + [(f"away{i}", f"Away station {i}", "Local Wi-Fi · downlink board and antenna pointer") for i in range(1, 5)],
-            "launch_v2" if profile.display_mode == "launch_v2" else profile.station,
+            profile.station,
         )
         self.add_choices(
             "role", "02 / ROLE", "What will this computer display?",
@@ -68,10 +67,11 @@ class StartupWizard(QWizard):
             profile.vehicle,
         )
         launch_page = self.add_choices(
-            "launch_site", "04 / LAUNCH SITE", "Are you launching from URRG?",
+            "launch_site", "04 / LAUNCH SITE", "Where are you launching?",
             "Set the launch pad and this station's location for the mission.",
             [
                 ("urrg", "URRG", "Use the URRG launch pad and the preset for your station number"),
+                ("far", "FAR · estimated stations", "Iris pad and approximate CDR locations. Verify each station before field use."),
                 ("custom", "Another launch site", "Set launch and station locations in Mission profile"),
             ],
             profile.launch_site,
@@ -125,8 +125,6 @@ class StartupWizard(QWizard):
             key: next(value for value, control in choices.items() if control.isChecked())
             for key, choices in self.choices.items()
         }
-        if choices["station"] == "launch_v2":
-            choices.update(station="base", display_mode="launch_v2")
         return StationProfile(**choices)
 
     def update_summary(self, *_):
@@ -142,26 +140,25 @@ class StartupWizard(QWizard):
         else:
             if profile.station == "base":
                 text += "\nOne display · Ethernet / PoE to four LTU-XR links."
-                if profile.display_mode == "standard":
-                    text += "\nLive instruments together without tabs."
+                text += "\nLive instruments together without tabs."
             else:
                 text += "\nOne display · Wi-Fi, downlink board and antenna control."
             if profile.station == "base":
                 text += "\nOne telemetry board: downlink reception and polling."
                 text += "\nUplink enable: unavailable until the firmware protocol is defined."
-                if profile.display_mode == "standard":
-                    text += "\nChoose an away antenna pointer below Diagnostics to preview or take control."
-                else:
-                    text += "\nChoose an away antenna pointer route. Use the main Base layout for control."
+                text += "\nChoose an away antenna pointer below Diagnostics to preview or take control."
             targets = ", ".join(target.title() for target in profile.telemetry_targets)
             text += f"\nTelemetry assignment: {targets}."
             if profile.station == "base" and profile.vehicle == "iris":
                 text += " One shared board target."
         text += f"\nMission: {profile.vehicle_label} Launch."
-        if profile.launch_site == "urrg":
+        site = profile.launch_site.upper()
+        if site in LAUNCH_MGRS:
             site_label = f"{profile.station_label} reference" if profile.station == "base" else profile.station_label
-            text += (f"\nURRG launch pad: {URRG_LAUNCH_MGRS}"
-                     f"\n{site_label}: {URRG_STATION_MGRS[profile.station]}")
+            if site == "FAR":
+                site_label = ("CDR launch marker" if profile.station == "base" else site_label) + " (estimated)"
+            text += (f"\n{site} launch pad: {LAUNCH_MGRS[site]}"
+                     f"\n{site_label}: {STATION_MGRS[site][profile.station]}")
             text += ("\nSet launch elevation in Mission profile; no local antenna pointer."
                      if profile.station == "base" else
                      "\nSet launch and antenna elevations separately in Mission profile.")

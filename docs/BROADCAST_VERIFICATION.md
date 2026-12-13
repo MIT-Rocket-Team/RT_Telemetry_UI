@@ -43,7 +43,7 @@ The current transport decodes to 960×540 and the compositor scales that image i
 | --- | --- | --- |
 | Physical Balius identity | Existing operator-assigned canonical vehicle ID | Eligible for the Balius scope; provenance unchanged |
 | Physical Iris vehicle identity | Canonical publisher currently reports unknown | Unknown samples cannot populate Sustainer/Booster overlays |
-| Barometric altitude | Publisher datum, or OpenRocket standard Mission source contract | Automatic for a declared datum or standard Mission above-launch height; otherwise requires a documented override |
+| Barometric altitude | Live rocket AGL is confirmed. The live wire scale is provisionally 1 meter per unit. | Automatic for live rocket packets, Balius replay, declared datums and standard OpenRocket Mission height. Other sources require a documented override. |
 | Vertical speed | Canonical ENU upward component, or OpenRocket standard Mission signed upward scalar | Automatic for those contracts; other native sources require qualification |
 | Simulation clock | OpenRocket Mission accepted packet's launch-relative `txTimeUs` | Automatic T−/T+ from the selected delayed observation; never device uptime or extrapolated wall time |
 | Physical attitude | No validated orientation in ordinary legacy packets | Orientation unavailable; gyro integrals are not substituted |

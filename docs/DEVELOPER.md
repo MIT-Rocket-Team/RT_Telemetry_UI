@@ -1,5 +1,7 @@
 # Developer guide
 
+The [DO-178C gap assessment](DO-178C-GAP-ASSESSMENT.md) describes the changes and release evidence needed for the team's desktop software assurance standard.
+
 The repository root is the application root. There are no imports from the former monorepo, the original PyQt5 UI or a local OpenRocket checkout. Runtime resources are retained under `resources/`; downloaded engine/runtime files are prepared under ignored `vendor/`.
 
 ## Module map

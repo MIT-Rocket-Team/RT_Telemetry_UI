@@ -246,6 +246,29 @@ def bridge(engine="", release=""):
     shutil.copytree(ROOT / "simulation_bridge" / "src", VENDOR / "bridge-source", dirs_exist_ok=True)
 
 
+def update_local_mac_build(app, dmg):
+    """Publish only when this workspace owns the user's Applications shortcut."""
+    shortcut = Path("/Applications") / app.name
+    if not shortcut.is_symlink():
+        return
+    latest = shortcut.readlink().parent
+    if (latest.name != "latest" or not latest.is_symlink()
+            or latest.parent not in (parent / "build/mac" for parent in ROOT.parents)):
+        return
+    # Keep the previous bundle intact for running instances until the new copy
+    # is complete. The symlink swap is atomic on the workspace volume.
+    dest = Path(tempfile.mkdtemp(prefix=f"v{VERSION}-", dir=latest.parent))
+    dest.chmod(0o755)
+    run("ditto", app, dest / app.name)
+    run("codesign", "--verify", "--deep", "--strict", dest / app.name)
+    shutil.copy2(dmg, dest / dmg.name)
+    shutil.copy2(dmg.with_suffix(".dmg.sha256"), dest)
+    pending = latest.with_name("." + dest.name + "-latest")
+    pending.symlink_to(dest.name, target_is_directory=True)
+    pending.replace(latest)
+    print("Local Mac build", dest)
+
+
 def package(target, engine="", release=""):
     if target and target != platform.system():
         raise SystemExit(f"Build {target} on a native {target} machine; PyInstaller is not a cross-compiler.")
@@ -373,6 +396,8 @@ def package(target, engine="", release=""):
             shutil.make_archive(str(dist / base), "zip", root_dir=dist, base_dir=APP_NAME)
         )
     (dist / (artifact.name + ".sha256")).write_text(sha(artifact) + "  " + artifact.name + "\n")
+    if platform.system() == "Darwin":
+        update_local_mac_build(dist / (APP_NAME + ".app"), artifact)
     print("Created", artifact)
 
 

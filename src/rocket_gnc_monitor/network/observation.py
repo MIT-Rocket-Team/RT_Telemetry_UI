@@ -36,7 +36,7 @@ def observation_from_sample(
     sample, *, raw, station, node_id, boot_id, connection_id,
     observation_counter, boot_monotonic, vehicle_mode,
     decoder_gaps=0, rejected_packets=None, raw_unavailable_reason=None,
-    baro_datum="unknown",
+    baro_datum=None,
 ):
     """Build Section 7 payload without inferring hardware identity or attitude.
 
@@ -51,6 +51,8 @@ def observation_from_sample(
         raise ValueError("Unknown receiver station")
     if vehicle_mode not in {"balius", "iris"}:
         raise ValueError("Unknown vehicle mode")
+    if baro_datum is None:
+        baro_datum = "agl_launch" if sample.source == "LIVE" else "unknown"
     if baro_datum not in {"wgs84_ellipsoid", "msl", "agl_launch", "unknown"}:
         raise ValueError("Unknown barometric altitude datum")
     if not finite(sample.received) or not finite(boot_monotonic) or sample.received < boot_monotonic:

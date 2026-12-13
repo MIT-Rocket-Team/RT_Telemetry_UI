@@ -25,7 +25,7 @@ The two gauges use the application's existing **Settings → Display units** pre
 A valid packet does not automatically qualify every display field:
 
 - OpenRocket **standard Mission** observations populate above-launch altitude and signed vertical speed automatically. Their received `flight-events` source contract supplies those meanings, including with older publishers that leave the canonical datum/vector empty. No field override is needed. Flight-computer-generated samples retain their separate field qualification rules.
-- Barometric altitude requires its declared datum, or a documented per-run override in **Timing and telemetry**.
+- Live rocket barometric altitude and Balius replay altitude appear automatically as **AGL** relative to the launch site. Leave the datum on **Automatic**. The live input scale provisionally assumes one meter per transmitted unit until the FC code confirms it. Display units remain selectable. Other sources with an unknown reference require a documented override in **Timing and telemetry**.
 - Canonical ENU velocity supplies its upward component automatically. Other native scalar velocity requires an explicit source contract establishing signed vertical m/s. Otherwise vertical speed is blank.
 - Physical Iris observations currently have unknown vehicle attribution; picking Sustainer/Booster in the panel does not manufacture attribution.
 - Attitude requires validated orientation or the existing packet-associated simulation extension. Integrated gyro values never rotate the rocket model.

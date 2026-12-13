@@ -8,6 +8,32 @@ from rocket_gnc_monitor.station_profile import StationProfile, load_startup_choi
 from rocket_gnc_monitor.startup_wizard import StartupWizard
 
 
+def test_concurrent_desktops_reuse_independent_profiles(qapp, tmp_path):
+    from rocket_gnc_monitor.__main__ import station_directory
+    from rocket_gnc_monitor.network import NetworkRuntime
+
+    primary = StationProfile()
+    secondary = StationProfile("away1", "video")
+    with station_directory(tmp_path) as first:
+        assert first == tmp_path
+        save_startup_choices(primary, first, True)
+        base_node = NetworkRuntime(first, primary, None, {}).node_id
+        with station_directory(tmp_path) as second:
+            assert second != first
+            assert load_startup_choices(second) == (StationProfile(), False)
+            save_startup_choices(secondary, second, True)
+            away_node = NetworkRuntime(second, secondary, None, {}).node_id
+            assert away_node != base_node
+        with station_directory(tmp_path) as reopened:
+            assert reopened == second
+            assert load_startup_choices(reopened) == (secondary, True)
+            assert NetworkRuntime(reopened, secondary, None, {}).node_id == away_node
+        assert load_startup_choices(first) == (primary, True)
+    with station_directory(tmp_path) as reopened:
+        assert reopened == first
+        assert NetworkRuntime(reopened, primary, None, {}).node_id == base_node
+
+
 def test_wizard_preserves_defaults_and_presents_four_required_pages(qtbot):
     profile = StationProfile("away4", "video", "iris", "urrg")
     wizard = StartupWizard(profile)
@@ -16,7 +42,7 @@ def test_wizard_preserves_defaults_and_presents_four_required_pages(qtbot):
     assert wizard.profile == profile
     assert not wizard.remember_choices
     assert len(wizard.pageIds()) == 4
-    assert len(wizard.choices["station"]) == 6
+    assert set(wizard.choices["station"]) == {"base", "away1", "away2", "away3", "away4"}
     assert wizard.currentId() == 0
     assert wizard.button(QWizard.WizardButton.CancelButton).isVisible()
     wizard.next()
@@ -246,7 +272,8 @@ def test_base_station_wizard_restores_one_display_and_keeps_launch_hardware(qtbo
     profile = StationProfile("base", "telemetry", "iris", "urrg", "launch_v2")
     wizard = StartupWizard(profile)
     qtbot.addWidget(wizard)
-    assert wizard.choices["station"]["launch_v2"].isChecked()
+    assert "launch_v2" not in wizard.choices["station"]
+    assert wizard.choices["station"]["base"].isChecked()
     assert wizard.profile == profile
     assert "Base station · Telemetry · Iris" in wizard.summary.text()
     assert "One display · Ethernet / PoE to four LTU-XR links" in wizard.summary.text()

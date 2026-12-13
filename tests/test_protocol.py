@@ -54,6 +54,12 @@ def test_rollover_then_reboot_starts_new_time_epoch():
     assert decoder.gaps == 0
 
 
+@pytest.mark.parametrize("scale", [0, -1, float("inf"), float("nan")])
+def test_invalid_barometric_unit_scale_is_rejected(scale):
+    with pytest.raises(ValueError, match="altitude scale"):
+        TelemetryDecoder(baro_m_per_unit=scale)
+
+
 def test_invalid_coordinates_and_nan_do_not_look_valid():
     value = TelemetryDecoder().feed(frame(latitude=100, altitude=float("nan")))[0]
     assert value.gps_fix == 0 and value.latitude is None

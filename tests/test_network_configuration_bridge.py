@@ -5,11 +5,15 @@ import urllib.request
 import uuid
 
 import pytest
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QKeyEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from rocket_gnc_monitor.network_bridge import network_configuration
 from rocket_gnc_monitor.station_profile import StationProfile
 from rocket_gnc_monitor.station_workspace import StationWindow
+from rocket_gnc_monitor.trajectory import Trajectory
 from rocket_gnc_monitor.virtual_pointer import VIRTUAL_POINTER_DEVICE
 
 
@@ -84,17 +88,18 @@ def test_pointer_handoff_over_live_subscriptions(qtbot, linked_windows):
     qtbot.waitUntil(preview.take.isEnabled)
     assert "GS1" in preview.owner.text() and not c.pointer_remote
     preview.take.click()
-    qtbot.waitUntil(preview.controls.isVisible)
+    qtbot.waitUntil(preview.controls.isEnabled)
     qtbot.waitUntil(lambda: not away.point_button.isEnabled())
     assert c.pointer_remote and not preview.selector.isEnabled()
     with pytest.raises(ValueError, match="Base controls"):
         c.jog(5, 0)
-    preview.controls.click()
-    dialog = preview.dialog
-    assert "GS1" in dialog.windowTitle()
-    dialog.azimuth.setValue(35)
-    dialog.elevation.setValue(12)
-    dialog.send.click()
+    assert preview.controls.isVisible() and preview.controls.window() is base
+    assert preview.owner.y() < preview.mount.y()
+    assert preview.controls.x() > preview.mount.x()
+    assert preview.release.styleSheet() == preview.take.styleSheet() == base.rocket_panel.buttons["advance_state"].styleSheet()
+    preview.controls.azimuth.setValue(35)
+    preview.controls.elevation.setValue(12)
+    preview.controls.send.click()
     qtbot.waitUntil(lambda: base.station_network.base_pointer.pose == [35, 12])
     assert c.virtual_pointer.pose == (35, 12)
     assert base.mount.isVisible() and base.mount.azimuth == 35
@@ -103,13 +108,143 @@ def test_pointer_handoff_over_live_subscriptions(qtbot, linked_windows):
     assert c.pointer_remote
     preview.release.click()
     qtbot.waitUntil(lambda: away.point_button.isEnabled() and preview.take.isEnabled())
-    assert not dialog.isVisible() and not c.pointer_remote
+    assert not preview.controls.isEnabled() and not c.pointer_remote
     preview.take.click()
-    qtbot.waitUntil(preview.controls.isVisible)
+    qtbot.waitUntil(preview.controls.isEnabled)
+    assert preview.controls.azimuth.value() == 35 and preview.controls.elevation.value() == 12
     base.station_network.leave_mission()
     qtbot.waitUntil(lambda: not c.pointer_remote, timeout=5000)
     qtbot.waitUntil(lambda: not base.mount.isVisible())
     assert not c.tracking
+
+
+def test_remote_direction_pad_and_shortcuts_follow_ownership(qtbot, linked_windows):
+    base, away = linked_windows
+    c = away.controller
+    c.connect("pointer", VIRTUAL_POINTER_DEVICE)
+    panel = base.pointer_preview
+    controls = panel.controls
+    panel.selector.setCurrentIndex(1)
+    qtbot.waitUntil(panel.take.isEnabled)
+    assert not any(a.isEnabled() for a in controls.shortcuts.values())
+    panel.take.click()
+    qtbot.waitUntil(controls.jogs["right"].isEnabled)
+    base.activateWindow()
+    qtbot.waitUntil(base.isActiveWindow)
+    for buttons, zero in ((controls.jogs, controls.zero), (away.jog_buttons, away.zero_button)):
+        center = zero.geometry().center()
+        assert buttons["up"].geometry().center().y() < center.y() < buttons["down"].geometry().center().y()
+        assert buttons["left"].geometry().center().x() < center.x() < buttons["right"].geometry().center().x()
+    assert controls.azimuth.lineEdit().width() > 30
+    assert panel.window() is base
+    QTest.keyClick(controls.send, Qt.Key.Key_Right, Qt.KeyboardModifier.AltModifier)
+    assert not base.station_network.base_pointer.pending
+    keypad = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.KeypadModifier
+    controls.azimuth.setFocus()
+    QTest.keyClick(controls.azimuth, Qt.Key.Key_Right, keypad)
+    qtbot.waitUntil(lambda: base.station_network.base_pointer.pose == [5, 0])
+    controls.send.setFocus()
+    QTest.keyClick(controls.send, Qt.Key.Key_Left)
+    qtbot.waitUntil(lambda: base.station_network.base_pointer.pose == [0, 0])
+    assert controls.track.isVisible() and not controls.track.isEnabled()
+    assert "trajectory" in controls.track.toolTip() or "location" in controls.track.toolTip()
+    for direction, expected in (("up", [0, 5]), ("right", [5, 5]), ("down", [5, 0]), ("left", [0, 0])):
+        controls.jogs[direction].click()
+        assert not controls.shortcuts[direction].isEnabled()
+        qtbot.waitUntil(lambda: base.station_network.base_pointer.pose == expected)
+    for direction, expected in (("up", [0, 5]), ("right", [5, 5]), ("left", [0, 5]),
+                                ("down", [0, 0]), ("right", [5, 0]), ("zero", [0, 0])):
+        shortcut = away.legacy_actions[direction].shortcut()
+        assert controls.shortcuts[direction].shortcut() == shortcut
+        target = controls.azimuth if direction == "left" else base
+        target.setFocus()
+        QTest.keySequence(target, shortcut)
+        qtbot.waitUntil(lambda: base.station_network.base_pointer.pose == expected, timeout=3500)
+    panel.release.click()
+    qtbot.waitUntil(panel.take.isEnabled)
+    assert not any(a.isEnabled() for a in controls.shortcuts.values())
+    QTest.keySequence(base, controls.shortcuts["up"].shortcut())
+    QTest.keyClick(base, Qt.Key.Key_Up)
+    qtbot.wait(250)
+    assert c.virtual_pointer.target == (0, 0)
+    away.activateWindow()
+    qtbot.waitUntil(away.isActiveWindow)
+    away.azimuth.setFocus()
+    QTest.keyClick(away.azimuth, Qt.Key.Key_Right)
+    assert c.virtual_pointer.commands.empty()
+    QTest.keyClick(away.azimuth, Qt.Key.Key_Right, keypad)
+    qtbot.waitUntil(lambda: c.virtual_pointer.pose == (5, 0))
+    away.point_button.setFocus()
+    QTest.keyClick(away.point_button, Qt.Key.Key_Left)
+    qtbot.waitUntil(lambda: c.virtual_pointer.pose == (0, 0))
+
+
+@pytest.mark.parametrize("remote", [False, True])
+def test_held_arrow_repeats_without_os_repeat_and_stops_on_release(qtbot, linked_windows, remote):
+    base, away = linked_windows
+    c = away.controller
+    c.connect("pointer", VIRTUAL_POINTER_DEVICE)
+    window = base if remote else away
+    if remote:
+        panel = base.pointer_preview
+        panel.selector.setCurrentIndex(1)
+        qtbot.waitUntil(panel.take.isEnabled)
+        panel.take.click()
+        qtbot.waitUntil(panel.controls.jogs["right"].isEnabled)
+    else:
+        qtbot.waitUntil(away.legacy_actions["right"].isEnabled)
+    window.activateWindow()
+    qtbot.waitUntil(window.isActiveWindow)
+    ctrl, right = Qt.KeyboardModifier.ControlModifier, Qt.Key.Key_Right
+    def send(kind, key=right, repeat=False):
+        QApplication.sendEvent(window, QKeyEvent(kind, key, ctrl, "", repeat, 1))
+    send(QEvent.Type.KeyPress)
+    send(QEvent.Type.KeyRelease, repeat=True)
+    send(QEvent.Type.KeyPress, repeat=True)
+    qtbot.waitUntil(lambda: c.virtual_pointer.pose[0] >= 10, timeout=2500)
+    send(QEvent.Type.KeyRelease, Qt.Key.Key_Control if remote else right)
+    assert not window._arrow_timer.isActive()
+    qtbot.wait(400)
+    stopped = c.virtual_pointer.pose
+    qtbot.wait(300)
+    assert c.virtual_pointer.pose == stopped
+    send(QEvent.Type.KeyPress)
+    QApplication.sendEvent(window, QEvent(QEvent.Type.WindowDeactivate))
+    assert not window._arrow_timer.isActive()
+
+
+def test_remote_virtual_track_hold_rewind_and_seek(qtbot, linked_windows):
+    base, away = linked_windows
+    c = away.controller
+    c.mission.pointer_site_configured = True
+    c.mission.pointer_latitude, c.mission.pointer_longitude, c.mission.pointer_altitude = 42.699, -77.201, 195
+    c.reference = Trajectory([[0, 0, 0, 0], [5, 100, 200, 500], [10, 300, 400, 1000]],
+                             dict(schema_version=1, frame="ENU", units="m,s", altitude_datum="launch_relative",
+                                  origin=[42.7, -77.2, 200], name="Demo"))
+    c.connect("pointer", VIRTUAL_POINTER_DEVICE)
+    panel = base.pointer_preview
+    controls = panel.controls
+    panel.selector.setCurrentIndex(1)
+    qtbot.waitUntil(panel.take.isEnabled)
+    panel.take.click()
+    qtbot.waitUntil(controls.track.isEnabled)
+    qtbot.waitUntil(lambda: controls.playback.isVisible() and not controls.geometry().intersects(controls.playback.geometry()))
+    controls.track.click()
+    qtbot.waitUntil(lambda: c.virtual_flight is not None and c.virtual_flight.time > .4)
+    assert c.virtual_flight.playing and not c.tracking
+    controls.hold.click()
+    qtbot.waitUntil(lambda: not c.virtual_flight.playing and controls.track.isEnabled())
+    controls.time.setValue(5000)
+    qtbot.waitUntil(lambda: c.virtual_flight.time == 5 and controls.track.isEnabled())
+    controls.speed.activated.emit(controls.speed.findData(2))
+    qtbot.waitUntil(lambda: c.virtual_flight.speed == 2 and controls.track.isEnabled())
+    controls.rewind.click()
+    qtbot.waitUntil(lambda: c.virtual_flight.time == 0 and controls.track.isEnabled())
+    controls.track.click()
+    qtbot.waitUntil(lambda: c.virtual_flight.playing)
+    panel.release.click()
+    qtbot.waitUntil(lambda: not c.pointer_remote and not controls.playback.isVisible())
+    assert not c.virtual_flight.playing
 
 
 def location(format="mgrs"):
@@ -144,6 +279,16 @@ def test_base_sets_away_location_with_applied_ack_without_faking_hardware(linked
     assert ack["state"] == "applied"
     assert ack["result"]["configuration"]["location"]["coordinate_input"]["format"] == coordinate_format
     assert ack["result"]["restart_required"] is False
+    editor = away.site_coordinates
+    qtbot.waitUntil(lambda: editor.saved is not None)
+    if coordinate_format == "mgrs":
+        assert editor.field.text() == "18TUN2291333237"
+    editor.field.setText("18TUN2063730181")
+    QTest.keyClick(editor.field, Qt.Key.Key_Return)
+    with urllib.request.urlopen(peer["endpoint"] + "/api/v1/configuration", timeout=3) as response:
+        current = json.loads(response.read(65536))["configuration"]["location"]
+    assert current["coordinate_input"] == {"format": "mgrs", "code": "18TUN2063730181"}
+    assert current["alt_m"] == 287.5
 
 
 def test_renumber_restarts_identity_once_and_keeps_durable_result(linked_windows, qtbot):

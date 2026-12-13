@@ -9,8 +9,8 @@ from tempfile import NamedTemporaryFile
 STATIONS = ("base", "away1", "away2", "away3", "away4")
 ROLES = ("telemetry", "video")
 VEHICLES = ("balius", "iris")
-LAUNCH_SITES = ("custom", "urrg")
-DISPLAY_MODES = ("standard", "launch_v2")
+LAUNCH_SITES = ("custom", "urrg", "far")
+DISPLAY_MODES = ("standard",)
 PROFILE_FILENAME = "station-profile.json"
 STARTUP_CHOICES_FILENAME = "startup-choices.json"
 
@@ -25,6 +25,8 @@ class StationProfile:
 
     def __post_init__(self):
         # Keep saved profiles and existing integrations compatible with the old ID.
+        if self.display_mode == "launch_v2":
+            object.__setattr__(self, "display_mode", "standard")
         if self.station == "launch":
             object.__setattr__(self, "station", "base")
         for name, choices in (("station", STATIONS), ("role", ROLES), ("vehicle", VEHICLES),
@@ -32,15 +34,13 @@ class StationProfile:
             value = getattr(self, name)
             if not isinstance(value, str) or value not in choices:
                 raise ValueError(f"Unknown {name}: {value!r}; choose {', '.join(choices)}")
-        if self.station != "base":
-            object.__setattr__(self, "display_mode", "standard")
 
     @property
     def layout(self):
         if self.role == "video":
             return "video"
         if self.station == "base":
-            return "launch_v2" if self.display_mode == "launch_v2" else "base"
+            return "base"
         return "away"
 
     @property
@@ -94,8 +94,7 @@ class StationProfile:
 
     def to_dict(self):
         value = asdict(self)
-        if self.display_mode == "standard":
-            value.pop("display_mode")
+        value.pop("display_mode")
         return value
 
     @classmethod
@@ -121,8 +120,7 @@ def profile_for_layout(layout, profile=None):
     if layout not in values:
         raise ValueError(f"Unknown station layout: {layout!r}")
     station, role = values[layout]
-    display_mode = "launch_v2" if layout in {"launch-v2", "launch_v2"} else "standard"
-    return replace(profile, station=station, role=role, display_mode=display_mode)
+    return replace(profile, station=station, role=role)
 
 
 def load_profile(data_dir):

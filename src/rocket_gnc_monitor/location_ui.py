@@ -1,9 +1,12 @@
 """Launch and antenna location entry with offline coordinate conversion."""
 
 import math
-from PySide6.QtCore import Signal, Qt
+from dataclasses import replace
+from PySide6.QtCore import QSignalBlocker, Signal, Qt
+from PySide6.QtGui import QShortcut
 from PySide6.QtWidgets import (
     QWidget,
+    QHBoxLayout,
     QVBoxLayout,
     QFormLayout,
     QStackedWidget,
@@ -17,8 +20,148 @@ from .location import (
     Location, coordinates, decode_mgrs, decode_plus_code, encode_mgrs, encode_plus_code, pointer_from_launch,
 )
 from .domain import to_enu
-from .site_presets import URRG_LAUNCH_MGRS, URRG_STATION_MGRS
+from .site_presets import LAUNCH_MGRS, STATION_MGRS
 from .widgets import ComboBox as QComboBox
+
+
+class StationCoordinates(QWidget):
+    """Base edits the pad. Away edits the center of its antenna turntable."""
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.station_window = window
+        station = window.profile.station
+        self.base = station == "base"
+        self.name = "Launch pad" if self.base else f"GS{station[-1]} table center"
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(5)
+        title = QLabel(self.name)
+        title.setObjectName("eyebrow")
+        row.addWidget(title)
+        self.format = QComboBox()
+        self.format.addItem("MGRS", "mgrs")
+        self.format.addItem("Lat/Lon", "latlon")
+        self.format.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.setMaximumWidth(320 + title.sizeHint().width())
+        self.format.setAccessibleName(f"{self.name} coordinate format")
+        self.field = QLineEdit()
+        self.field.setMaxLength(80)
+        self.field.setAccessibleName(f"{self.name} coordinates")
+        self.field.setMinimumWidth(155)
+        self.field.setMaximumWidth(240)
+        self.field.setToolTip(f"{self.name} position · Enter to apply · Esc to undo")
+        row.addWidget(self.format)
+        row.addWidget(self.field, 1)
+        self.format.currentIndexChanged.connect(self.change_format)
+        self.field.returnPressed.connect(self.apply)
+        self.field.textEdited.connect(self.edited)
+        cancel = QShortcut(Qt.Key.Key_Escape, self.field)
+        cancel.setContext(Qt.ShortcutContext.WidgetShortcut)
+        cancel.activated.connect(self.reset)
+        self.reset()
+
+    def current_point(self):
+        m = self.station_window.controller.mission
+        if self.base:
+            if m.site_configured:
+                code = m.launch_location_code if m.launch_location_format == "mgrs" else ""
+                return Location(m.latitude, m.longitude, code)
+        elif m.pointer_site_configured:
+            code = m.pointer_location_code if m.pointer_location_format == "mgrs" else ""
+            return Location(m.pointer_latitude, m.pointer_longitude, code)
+        return None
+
+    def refresh(self):
+        c = self.station_window.controller
+        self.setEnabled(c.recorder is None and c.mode != "REPLAY")
+        if self.current_point() != self.saved:
+            self.reset()
+
+    def reset(self):
+        self.saved = self.current_point()
+        self.draft = self.saved
+        self.show_point()
+
+    def show_point(self):
+        self.kind = self.format.currentData()
+        mgrs = self.kind == "mgrs"
+        self.field.setPlaceholderText("Enter MGRS" if mgrs else "latitude, longitude")
+        point = self.draft
+        text = ""
+        if point:
+            text = ((point.code or encode_mgrs(point.latitude, point.longitude)) if mgrs
+                    else f"{point.latitude:.7f}, {point.longitude:.7f}")
+        self.rendered = text
+        self.field.setText(text)
+        self.field.setCursorPosition(0)
+        self.field.setStyleSheet("" if self.saved == point else "border: 1px solid #e8b555")
+
+    def edited(self):
+        self.field.setStyleSheet("border: 1px solid #e8b555")
+
+    def read_point(self):
+        if self.field.text() == self.rendered:
+            return self.draft
+        text = self.field.text().strip()
+        if self.kind == "mgrs":
+            return decode_mgrs(text)
+        parts = text.split(",") if "," in text else text.split()
+        try:
+            lat, lon = map(float, parts)
+        except ValueError:
+            raise ValueError("Enter decimal latitude and longitude, for example 42.7032, -77.1900.") from None
+        return coordinates(lat, lon)
+
+    def error(self, message):
+        self.field.setStyleSheet("border: 1px solid #f06464")
+        self.station_window.statusBar().showMessage(str(message), 8000)
+        self.field.setFocus()
+
+    def change_format(self):
+        try:
+            self.draft = self.read_point()
+        except ValueError as exc:
+            with QSignalBlocker(self.format):
+                self.format.setCurrentIndex(self.format.findData(self.kind))
+            self.error(exc)
+            return
+        self.show_point()
+
+    def apply(self):
+        window = self.station_window
+        c = window.controller
+        if c.recorder is not None or c.mode == "REPLAY" or self.saved != self.current_point():
+            self.reset()
+            return
+        try:
+            point = self.read_point()
+            if point is None or point == self.saved:
+                self.reset()
+                return
+            if self.base:
+                updated = replace(c.mission, latitude=point.latitude, longitude=point.longitude,
+                                  launch_location_code=point.code, launch_site_name="", site_configured=True,
+                                  launch_location_format="mgrs" if point.code else "latlon")
+            else:
+                updated = replace(c.mission, pointer_latitude=point.latitude, pointer_longitude=point.longitude,
+                                  pointer_location_code=point.code, pointer_site_name="", pointer_site_configured=True,
+                                  pointer_location_format="mgrs" if point.code else "latlon")
+            updated.validate()
+        except ValueError as exc:
+            self.error(exc)
+            return
+        if self.base:
+            # Existing local track samples use the previous launch origin.
+            c.track.clear()
+        elif c.tracking or c.virtual_pointer:
+            c.hold("Station coordinates changed")
+        c.mission = updated
+        if not self.base and window.station_network:
+            window.station_network.publish_local_location()
+        self.reset()
+        c.changed.emit()
+        window.statusBar().showMessage(f"{self.name} coordinates updated", 3500)
 
 
 class LaunchLocation(QWidget):
@@ -33,7 +176,8 @@ class LaunchLocation(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         self.preset = QComboBox()
         self.preset.addItem("Custom launch site", "")
-        self.preset.addItem(f"URRG · {URRG_LAUNCH_MGRS}", "URRG")
+        for site, code in LAUNCH_MGRS.items():
+            self.preset.addItem(f"{site} · {code}", site)
         self.preset.setAccessibleName("Launch site preset")
         self.preset.setCurrentIndex(max(0, self.preset.findData(mission.launch_site_name)))
         root.addWidget(self.preset)
@@ -105,14 +249,15 @@ class LaunchLocation(QWidget):
         self.preset.currentIndexChanged.connect(self.choose_preset)
 
     def choose_preset(self):
-        if self.preset.currentData() != "URRG":
+        code = LAUNCH_MGRS.get(self.preset.currentData())
+        if not code:
             return
-        self._location = decode_mgrs(URRG_LAUNCH_MGRS)
+        self._location = decode_mgrs(code)
         self.format.setCurrentIndex(self.format.findData("mgrs"))
         self.change_format()
         self._filling = True
-        self.mgrs.setText(URRG_LAUNCH_MGRS)
-        self._location = decode_mgrs(URRG_LAUNCH_MGRS)
+        self.mgrs.setText(code)
+        self._location = decode_mgrs(code)
         self._editing = False
         self._filling = False
         self.update_preview()
@@ -140,8 +285,7 @@ class LaunchLocation(QWidget):
             else ""
         )
         if kind == "mgrs":
-            if self.preset.currentData() == "URRG":
-                code = URRG_LAUNCH_MGRS
+            code = LAUNCH_MGRS.get(self.preset.currentData(), code)
             self.mgrs.setText(code)
         elif kind == "pluscode":
             self.plus_code.setText(code)
@@ -212,17 +356,14 @@ class PointerLocation(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         self.preset = QComboBox()
         self.preset.setAccessibleName("Antenna station location preset")
-        self.preset.addItem("Custom station location", "")
-        for key, code in URRG_STATION_MGRS.items():
-            name = "Launch station" if key == "base" else f"Away {key[-1]}"
-            current = " · this station" if key == station else ""
-            self.preset.addItem(f"URRG {name} · {code}{current}", f"URRG:{key}")
-        self.preset.setCurrentIndex(max(0, self.preset.findData(mission.pointer_site_name)))
+        self.station = station
         root.addWidget(self.preset)
-        self.preset_note = QLabel("URRG station presets set coordinates only; set antenna altitude below.")
+        self.preset_note = QLabel()
         self.preset_note.setWordWrap(True)
         root.addWidget(self.preset_note)
-        self.set_urrg_available(mission.launch_site_name == "URRG")
+        self.set_launch_site(mission.launch_site_name)
+        if self.preset.isEnabled():
+            self.preset.setCurrentIndex(max(0, self.preset.findData(mission.pointer_site_name)))
         self.format = QComboBox()
         for title, key in [("Latitude / longitude", "latlon"), ("MGRS", "mgrs"), ("Relative to launch", "relative")]:
             self.format.addItem(title, key)
@@ -285,15 +426,25 @@ class PointerLocation(QWidget):
         self.update_preview()
         self.preset.currentIndexChanged.connect(self.choose_preset)
 
-    def set_urrg_available(self, available):
-        self.preset.setEnabled(available)
+    def set_launch_site(self, site):
+        # Refresh the choices without relocating a manually entered or saved station.
+        self.station_codes = STATION_MGRS.get(site, STATION_MGRS["URRG"])
+        with QSignalBlocker(self.preset):
+            self.preset.clear()
+            self.preset.addItem("Custom station location", "")
+            for key, code in self.station_codes.items():
+                name = "Launch station" if key == "base" else f"Away {key[-1]}"
+                if site == "FAR":
+                    name = ("Launch marker" if key == "base" else name) + " (estimated)"
+                current = " · this station" if key == self.station else ""
+                prefix = site if site in STATION_MGRS else "URRG"
+                self.preset.addItem(f"{prefix} {name} · {code}{current}", f"{prefix}:{key}")
+        self.preset.setEnabled(site in STATION_MGRS)
         self.preset_note.setText(
-            "URRG station presets set coordinates only; set antenna altitude below."
-            if available else "Select URRG as the launch site to use the station presets."
+            "Estimated from Iris CDR slide 380. Verify the position and set antenna altitude separately."
+            if site == "FAR" else "URRG presets set coordinates only. Set antenna altitude below."
+            if site == "URRG" else "Select a launch site preset to use its station locations."
         )
-        if not available:
-            # Removing a preset label must never relocate the antenna.
-            self.preset.setCurrentIndex(0)
 
     def choose_preset(self):
         key = self.preset.currentData()
@@ -303,7 +454,7 @@ class PointerLocation(QWidget):
             _, altitude = self.value()
         except ValueError:
             altitude = self.altitude.value()
-        point = decode_mgrs(URRG_STATION_MGRS[key.removeprefix("URRG:")])
+        point = decode_mgrs(self.station_codes[key.split(":")[1]])
         self._filling = True
         self._kind = "mgrs"
         blocked = self.format.blockSignals(True)
@@ -368,7 +519,7 @@ class PointerLocation(QWidget):
         if self._kind == "mgrs" and self.preset.currentData():
             # Preserve the supplied grid reference across display-format changes.
             # Re-encoding a point on a grid boundary can round into its neighbor.
-            code = URRG_STATION_MGRS[self.preset.currentData().removeprefix("URRG:")]
+            code = self.station_codes[self.preset.currentData().split(":")[1]]
         self.mgrs.setText(code)
         if self._kind == "relative" and self._has_location:
             try:

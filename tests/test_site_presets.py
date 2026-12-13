@@ -5,7 +5,8 @@ import gc
 import json
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent
+from PySide6.QtCore import QCoreApplication, QEvent, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog, QWidget
 
 from rocket_gnc_monitor.domain import Mission
@@ -28,8 +29,79 @@ STATIONS = [
 ]
 
 
+@pytest.mark.parametrize("station,code", [
+    ("away1", "11SMV260217"), ("away2", "11SMV382111"),
+    ("away3", "11SMV312066"), ("away4", "11SMV206170"),
+])
+def test_far_station_estimates_and_site_changes(qtbot, station, code):
+    mission = mission_for_station(StationProfile(station, "telemetry", "iris", "far"))
+    assert mission.launch_location_code == "11SMV2638011886"
+    assert mission.pointer_location_code == code
+    assert mission.pointer_site_name == f"FAR:{station}"
+    dialog = MissionDialog(mission)
+    qtbot.addWidget(dialog)
+    editor = dialog.pointer_location
+    assert "estimated" in editor.preset.currentText()
+    assert dialog.location.preset.currentData() == "FAR"
+    dialog.location.preset.setCurrentIndex(dialog.location.preset.findData("URRG"))
+    assert editor.preset.currentData() == "" and editor.mgrs.text() == code
+    dialog.location.preset.setCurrentIndex(dialog.location.preset.findData("FAR"))
+    editor.preset.setCurrentIndex(editor.preset.findData("FAR:away1"))
+    assert editor.mgrs.text() == "11SMV260217"
+    dialog.accept()
+    assert dialog.mission.pointer_site_name == "FAR:away1"
+
+
 def pointer_coordinates(mission):
     return mission.pointer_latitude, mission.pointer_longitude, mission.pointer_altitude
+
+
+@pytest.mark.parametrize("station,code", [("base", "11SMV2638011886"), ("away2", "11SMV382111")])
+def test_station_header_edits_only_local_site(qtbot, tmp_path, station, code):
+    w = StationWindow(tmp_path, profile=StationProfile(station, "telemetry", "iris", "far"), auto_place=False)
+    qtbot.addWidget(w)
+    w.show()
+    w.resize(1280, 800)
+    editor = w.site_coordinates
+    field = editor.field
+    original = copy.deepcopy(w.controller.mission)
+    assert field.isVisible() and field.text() == code
+    editor.format.setCurrentIndex(1)
+    assert "," in field.text()
+    editor.format.setCurrentIndex(0)
+    assert field.text() == code and w.controller.mission == original
+    field.setFocus()
+    field.selectAll()
+    QTest.keyClicks(field, "18t un 20637 30181")
+    QTest.keyClick(field, Qt.Key.Key_Return)
+    assert editor.current_point().code == "18TUN2063730181"
+    editor.format.setCurrentIndex(1)
+    field.selectAll()
+    QTest.keyClicks(field, "91, 0")
+    QTest.keyClick(field, Qt.Key.Key_Return)
+    assert editor.current_point().code == "18TUN2063730181"
+    field.selectAll()
+    QTest.keyClicks(field, "42.7032345678, -77.1945")
+    editor.format.setCurrentIndex(0)
+    QTest.keyClick(field, Qt.Key.Key_Return)
+    point = editor.current_point()
+    assert (point.latitude, point.longitude) == (42.7032345678, -77.1945)
+    m = w.controller.mission
+    assert (m.altitude, m.altitude_msl, m.pointer_altitude) == (
+        original.altitude, original.altitude_msl, original.pointer_altitude)
+    if station == "base":
+        assert not m.pointer_site_configured and m.latitude == point.latitude
+        assert m.launch_location_format == "latlon" and not m.launch_site_name
+        assert pointer_coordinates(m) == pointer_coordinates(original)
+    else:
+        assert (m.latitude, m.longitude, m.launch_location_code) == (
+            original.latitude, original.longitude, original.launch_location_code)
+        assert m.pointer_location_format == "latlon" and m.pointer_latitude == point.latitude
+        assert not m.pointer_site_name
+    path = tmp_path / "station.json"
+    m.save(path)
+    assert Mission.load(path) == m
+    w.close()
 
 
 @pytest.mark.parametrize("station,code,expected", STATIONS)

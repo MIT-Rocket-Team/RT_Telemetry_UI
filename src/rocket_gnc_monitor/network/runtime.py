@@ -406,10 +406,19 @@ class NetworkRuntime:
         self._latest[value["vehicle"]["id"]] = {"event_seq": event["event_seq"], **value}
 
     def _replace_status(self, value):
-        if value == self._status:
+        if value == self._status and self._pending_status is None:
             return
         self._pending_status = value
-        # Snapshot state changes are journaled at most twice/second, together at event publication.
+        # The command acknowledgement and readiness gate the next manual step.
+        # Publish them immediately through the same ordered snapshot journal.
+        old, new = self._status.get("pointer") or {}, value.get("pointer") or {}
+        if (any(old.get(k) != new.get(k) for k in ("generation", "owner", "sequence"))
+                or (old.get("controls") or {}).get("busy") != (new.get("controls") or {}).get("busy")):
+            if self._status_handle is not None:
+                self._status_handle.cancel()
+            self._emit_status()
+            return
+        # Ordinary status updates remain coalesced at two per second.
         if self._status_handle is None:
             delay = max(0, .5 - (time.monotonic() - self._last_status_event))
             self._status_handle = self._loop.call_later(delay, self._emit_status)

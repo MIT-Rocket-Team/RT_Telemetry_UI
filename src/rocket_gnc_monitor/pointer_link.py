@@ -62,7 +62,17 @@ class AwayPointer:
         pose = c.virtual_pointer.pose if c.virtual_pointer else c.pointer_sent
         if pose is not None:
             pose = [pose[0] % 360, pose[1]] if -360 <= pose[1] <= 360 else None
+        reason = c.tracking_unavailable()
+        controls = dict(track_reason=reason[:256], gps_frozen=c.frozen_ground is not None,
+                        gps_ready=c.ground_connected and c.latest is not None,
+                        busy=c.pointer_pending is not None and not c.virtual_pointer, playback=None)
+        if c.virtual_pointer and not reason:
+            flight = c.virtual_flight
+            start, end = map(float, c.reference.points[[0, -1], 0])
+            controls["playback"] = dict(start=start, end=end, time=flight.time if flight else start,
+                                        speed=flight.speed if flight else 1, playing=bool(flight and flight.playing))
         return dict(pose=pose, virtual=bool(c.virtual_pointer), tracking=c.tracking,
+                    controls=controls,
                     base=self.base, generation=self.generation, owner="base" if c.pointer_remote else "away",
                     requested=self.requested, stamp=self.bridge.runtime.mono_ms(),
                     sequence=self.last_action, feedback=self.feedback)
@@ -102,7 +112,7 @@ class AwayPointer:
         self.last_action = seq
         self.feedback = ""
         try:
-            c.base_pointer_action(action, body.get("angles"))
+            c.base_pointer_action(action, body.get("angles"), value=body.get("value"))
         except (ValueError, OverflowError, queue.Full) as exc:
             self.feedback = str(exc)[:512] or "Pointer busy"
 
@@ -160,20 +170,21 @@ class BasePointer:
             self._send("renew")
             self.next_renewal = now + 0.75
 
-    def _send(self, action, angles=None):
+    def _send(self, action, angles=None, value=None):
         station, node, boot, generation = self.target
         self.sequence += 1
         return self.bridge.runtime.send_direct("pointer.control", dict(
             node=node, boot=boot, station=station, generation=generation,
-            action=action, angles=angles, sequence=self.sequence, stamp=self.status["stamp"]))
+            action=action, angles=angles, sequence=self.sequence, stamp=self.status["stamp"],
+            **({"value": value} if value is not None else {})))
 
-    def command(self, action, angles=None, *, target):
+    def command(self, action, angles=None, *, target, value=None):
         self.poll(time.monotonic())
         if self.target != target or not self.available or self.controlled != (action != "take"):
             raise ValueError("Check the selected antenna and its control owner")
         if self.pending and action not in ("hold", "release"):
             raise ValueError("Waiting for the Away station")
-        if not self._send(action, angles):
+        if not self._send(action, angles, value):
             raise ValueError("Station connection unavailable")
         self.pending = self.sequence, time.monotonic() + LEASE_SECONDS
         self.error = ""

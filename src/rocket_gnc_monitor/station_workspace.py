@@ -25,8 +25,8 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QHeaderView,
     QFileDialog,
-    QTabWidget,
     QScrollArea,
+    QSlider,
 )
 
 from .ui import MainWindow as InstrumentWindow, button, label
@@ -34,7 +34,7 @@ from .widgets import COLORS, ComboBox
 from .flight_view import Flight3DDialog
 from .display_units import DisplayUnits
 from .media import WIDTH, HEIGHT, camera_devices
-from .domain import finite
+from .domain import finite, write_json
 from .table_cells import set_cell
 from .station_profile import StationProfile, profile_for_layout
 from .site_presets import mission_for_station
@@ -101,15 +101,17 @@ class StationWindow(InstrumentWindow):
         self.auto_place = auto_place
         self.station_mode = "base"
         self.station_path = Path(data_dir) / "station-layout.json"
+        try:
+            layout = json.loads(self.station_path.read_text(encoding="utf-8"))
+            self.layout_preferences = layout if isinstance(layout, dict) else {}
+        except (OSError, ValueError):
+            self.layout_preferences = {}
         if profile is not None:
             station = profile.layout
         elif station is None:
-            try:
-                station = json.loads(self.station_path.read_text()).get("station", "base")
-            except (OSError, ValueError, AttributeError):
-                station = "base"
+            station = self.layout_preferences.get("station", "base")
         if profile is None and station in ("launch-v2", "launch_v2"):
-            profile = StationProfile(display_mode="launch_v2")
+            profile = StationProfile()
             station = profile.layout
         self.profile_locked = profile is not None
         self.profile = profile or StationProfile(
@@ -119,8 +121,6 @@ class StationWindow(InstrumentWindow):
         self.video_wall = None
         self.away_flight_dialog = None
         self.base_tabs = None
-        self.base_grids = {}
-        self.base_route = None
         self.telemetry_source = None
         self.launch_station = self.profile_locked and self.profile.station == "base"
         self.main_base = self.launch_station and self.profile.layout == "base"
@@ -157,7 +157,7 @@ class StationWindow(InstrumentWindow):
         self.workspace_ready = True
         self.set_daylight(self.controller.settings.daylight, persist=False)
         self.refresh_actuators()
-        self.set_station_mode(station if station in ("base", "away", "video", "launch_v2") else "base", persist=False)
+        self.set_station_mode(station if station in ("base", "away", "video") else "base", persist=False)
         self.last_ui = 0
         self.refresh()
         QApplication.instance().screenAdded.connect(self.screens_changed)
@@ -219,15 +219,21 @@ class StationWindow(InstrumentWindow):
         if not self.station_network:
             self.workspace_network.setText("Missions…")
             return
-        runtime = self.station_network.runtime
         if self.messages_dialog and self.messages_dialog.isVisible():
             self.messages_dialog.refresh()
         unread = self.station_network.messages.unread
         self.workspace_messages.setText(f"Messages · {unread}" if unread else "Messages")
         if bool(unread) != bool(self.workspace_messages.styleSheet()):
             self.workspace_messages.setStyleSheet("color: #091715; background: #79d4c8;" if unread else "")
-        count = sum(p["state"] == "ONLINE" and not p.get("conflict") for p in self.station_network.peers)
-        self.workspace_network.setText(f"Missions · {count}" if runtime.mission_id else "Missions…")
+        name = self.station_network.mission_name
+        text = full_text = "Missions…"
+        if name:
+            count = len(self.station_network.connected_computers())
+            short = self.workspace_network.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, 150)
+            text = f"Mission: {short} ({count})"
+            full_text = f"Mission: {name} ({count})"
+        self.workspace_network.setText(text.replace("&", "&&"))
+        self.workspace_network.setAccessibleName(full_text)
         self.workspace_network.setToolTip(self.station_network.summary())
         if self.telemetry_source is not None:
             from .network_ui import refresh_source_selector
@@ -285,7 +291,8 @@ class StationWindow(InstrumentWindow):
                if self.profile.role == "telemetry" and self.profile.vehicle == "iris" else ""),
             "eyebrow",
         )
-        self.station_identity.setToolTip("Station and role are selected in the startup wizard.")
+        self.full_station_identity = self.station_identity.text()
+        self.station_identity.setToolTip(self.full_station_identity + "\nStation and role are selected in the startup wizard.")
         heading.insertWidget(1, self.station_identity)
         self.station_identity.setVisible(self.profile_locked)
         self.station_selector.setVisible(not self.profile_locked)
@@ -297,6 +304,12 @@ class StationWindow(InstrumentWindow):
             widget.show()
         self.workspace_settings = button("Settings…", self.open_settings)
         self.workspace_network = button("Missions…", self.open_station_network)
+        self.site_coordinates = None
+        if self.profile_locked and self.profile.role == "telemetry":
+            from .location_ui import StationCoordinates
+            self.site_coordinates = StationCoordinates(self)
+            if not self.main_base:
+                heading.addWidget(self.site_coordinates)
         self.messages_dialog = None
         self.workspace_messages = button("Messages", self.open_messages)
         heading.addWidget(self.workspace_network)
@@ -412,9 +425,7 @@ class StationWindow(InstrumentWindow):
         self.build_pointer_cards()
         self.build_system_cards()
         self.build_operations_cards()
-        if self.profile.layout == "launch_v2":
-            self.build_base_station_tabs(outer)
-        elif self.main_base:
+        if self.main_base:
             self.build_main_base_workspace(outer, heading)
         self.rocket_panel.setParent(self.companion)
         self.rocket_panel.hide()
@@ -478,6 +489,7 @@ class StationWindow(InstrumentWindow):
         controls.setSpacing(5)
         identity = row(self.workspace_title, self.station_identity, self.poll_button)
         identity.addStretch()
+        identity.addWidget(self.site_coordinates)
         controls.addLayout(identity)
         outer.removeWidget(self.usb_strip)
         if self.launch_uplink is not None:
@@ -491,35 +503,34 @@ class StationWindow(InstrumentWindow):
         for role, (_, connect, _) in self.port_widgets.items():
             for control in (connect, self.refresh_buttons[role], self.disconnect_buttons[role]):
                 control.setMaximumWidth(90)
-        self.usb_strip.layout().addStretch(1)
         controls.addWidget(self.usb_strip)
         heading.addLayout(controls, 1)
-        heading.addWidget(self.workspace_network)
-        self.workspace_network.show()
-        heading.addWidget(self.workspace_messages)
-        self.workspace_messages.show()
-        heading.addWidget(self.workspace_settings)
-        self.workspace_settings.show()
+        for action in (self.workspace_network, self.workspace_messages, self.workspace_settings):
+            identity.addWidget(action)
+            action.show()
         heading.addWidget(self.rocket_state_badge)
         self.launch_network_notice.hide()
         if self.iris_links is not None:
             self.iris_links.hide()
         outer.removeWidget(self.health)
-        self.health.setMinimumWidth(0)
+        self.health.setMinimumWidth(145 if self.iris_links is not None else 115)
         self.health.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.health.setWordWrap(False)
+        self.health.setWordWrap(True)
         from .network_bridge import BEST_CONNECTION
         from .network_ui import SOURCE_HELP
         self.telemetry_source = ComboBox()
         self.telemetry_source.setAccessibleName("Telemetry display source")
         self.telemetry_source.setToolTip(SOURCE_HELP)
-        self.telemetry_source.setMaximumWidth(280)
+        self.telemetry_source.setMinimumWidth(150)
+        self.telemetry_source.setMaximumWidth(245)
+        self.telemetry_source.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.telemetry_source.addItem("Local telemetry board", None)
         self.telemetry_source.addItem("Best connection", BEST_CONNECTION)
         self.telemetry_source.currentIndexChanged.connect(self.select_telemetry_source)
-        identity.addWidget(label("TELEMETRY SOURCE", "eyebrow"))
-        identity.addWidget(self.telemetry_source)
-        self.usb_strip.layout().addWidget(self.health, 1)
+        usb = self.usb_strip.layout()
+        usb.addWidget(label("Telemetry source", "section"))
+        usb.addWidget(self.telemetry_source, 1)
+        usb.addWidget(self.health, 2)
 
         # Replace only this mode's legacy table; other workspaces retain theirs.
         self.rocket_panel.servos.setParent(self.instrument_storage)
@@ -564,7 +575,8 @@ class StationWindow(InstrumentWindow):
         for pane in (self.details, self.log_view, self.timeline):
             pane.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         diagnostics = self.cards["diagnostics"].layout()
-        diagnostics.setSpacing(3)
+        diagnostics.setContentsMargins(9, 5, 9, 5)
+        diagnostics.setSpacing(2)
         title = diagnostics.takeAt(0).widget()
         alerts = diagnostics.takeAt(0).layout()
         stats = diagnostics.takeAt(0).widget()
@@ -657,107 +669,6 @@ class StationWindow(InstrumentWindow):
             self.flight_grid.setRowStretch(i, weight)
         self.flight_grid.setRowMinimumHeight(3, 245)
         self.flight_3d_dialog.timer.stop()
-
-    def build_base_station_tabs(self, outer):
-        """Keep flight essentials in view; share the existing cards across tabs."""
-        self.station_identity.setText(f"Launch v2 · Telemetry · {self.profile.vehicle_label}")
-        self.mission_label.setMinimumWidth(0)
-        self.mission_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.health.setWordWrap(True)
-        self.launch_network_notice.hide()
-        outer.removeWidget(self.usb_strip)
-        connection = self.card("connection", "LOCAL TELEMETRY / connection & uplink")
-        self.attach(connection, self.usb_strip)
-        if self.iris_links is not None:
-            outer.removeWidget(self.iris_links)
-            self.attach(connection, self.iris_links)
-
-        self.base_route = ComboBox()
-        self.base_route.setModel(self.launch_links.selector.model())
-        self.base_route.setAccessibleName("Base station away antenna route")
-        self.base_route.currentIndexChanged.connect(self.launch_links.selector.setCurrentIndex)
-        route = row(label("COMMUNICATION ROUTE", "eyebrow"), self.base_route)
-        route.addWidget(label("Ethernet / PoE · 4 × LTU-XR · Open Missions to connect", "muted"), 1)
-        outer.insertLayout(1, route)
-
-        # Two compact rows leave room for a large state badge on a laptop display.
-        metrics = self.metric_strip.layout()
-        readings = QWidget()
-        grid = QGridLayout(readings)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(5)
-        for i in range(metrics.count()):
-            grid.addWidget(metrics.takeAt(0).widget(), i // 3, i % 3)
-        for i in range(3):
-            grid.setColumnStretch(i, 1)
-        metrics.addWidget(self.rocket_state_badge)
-        metrics.addWidget(readings, 1)
-
-        index = outer.indexOf(self.flight_board)
-        outer.removeWidget(self.flight_board)
-        self.base_tabs = QTabWidget()
-        self.base_tabs.setAccessibleName("Base station workspace")
-        self.base_tabs.setDocumentMode(True)
-        self.base_tabs.tabBar().setDrawBase(False)
-        self.base_tabs.addTab(self.flight_board, "Flight")
-        for key, title in (
-            ("systems", "Systems"),
-            ("mission", "Mission && replay"),
-            ("network", "Network"),
-            ("simulation", "3D simulation"),
-        ):
-            page = QWidget()
-            grid = QGridLayout(page)
-            grid.setContentsMargins(0, 7, 0, 0)
-            grid.setSpacing(7)
-            self.base_grids[key] = grid
-            scroll = QScrollArea()
-            scroll.setFrameShape(QFrame.Shape.NoFrame)
-            scroll.setWidgetResizable(True)
-            scroll.setWidget(page)
-            self.base_tabs.addTab(scroll, title)
-        outer.insertWidget(index, self.base_tabs, 1)
-        self.flight_grid.setContentsMargins(0, 7, 0, 0)
-
-    def place_base_station_cards(self):
-        self.companion.hide()
-        for args in (
-            ("attitude", 0, 0, 2, 1),
-            ("altitude", 0, 1),
-            ("trajectory", 1, 1),
-            ("telemetry", 0, 2),
-            ("gps", 1, 2),
-        ):
-            self.place(self.flight_grid, *args)
-        for i, weight in enumerate((29, 38, 33)):
-            self.flight_grid.setColumnStretch(i, weight)
-        self.flight_grid.setRowStretch(0, 6)
-        self.flight_grid.setRowStretch(1, 4)
-        sections = {
-            "systems": (
-                ("commands", 0, 0), ("cells", 1, 0, 2, 1),
-                ("power", 0, 1, 2, 1), ("bms", 2, 1),
-                ("recovery", 0, 2, 3, 1),
-                ("actuators", 3, 0, 1, 3),
-                ("gnc_rates", 4, 0), ("gnc_angles", 4, 1, 1, 2),
-            ),
-            "mission": (("mission", 0, 0, 2, 1), ("sessions", 0, 1), ("diagnostics", 1, 1)),
-            "network": (("connection", 0, 0, 1, 2), ("pointing", 1, 0), ("network", 1, 1)),
-            "simulation": (("flight3d", 0, 0),),
-        }
-        for section, cards in sections.items():
-            grid = self.base_grids[section]
-            for args in cards:
-                self.place(grid, *args)
-            for column in range(max(item[2] + (item[4] if len(item) > 4 else 1) for item in cards)):
-                grid.setColumnStretch(column, 1)
-            for r in range(max(item[1] + (item[3] if len(item) > 3 else 1) for item in cards)):
-                grid.setRowStretch(r, 1)
-        self.base_grids["systems"].setRowMinimumHeight(4, 210)
-        self.base_grids["mission"].setRowStretch(1, 3)
-        self.base_grids["network"].setRowStretch(0, 0)
-        if not self.flight_3d_dialog.isVisible():
-            self.flight_3d_dialog.timer.stop()
 
     def build_flight_cards(self):
         self.flight_3d_dialog = EmbeddedFlightView(self.controller, self)
@@ -856,12 +767,15 @@ class StationWindow(InstrumentWindow):
             layout.addLayout(row(self.pointer_owner, self.request_control))
             self.request_control.hide()
         layout.addLayout(row(self.pointer_pose, self.virtual_connect))
-        layout.addLayout(
-            row(label("Azimuth °"), self.azimuth, label("Elevation °"), self.elevation, self.point_button)
-        )
-        jogs = [w for w in self.pointer_controls if isinstance(w, QPushButton) and w is not self.point_button]
-        layout.addLayout(row(*jogs, self.zero_button))
-        layout.addLayout(row(self.track_button, self.hold_button))
+        from .pointer_panel import direction_pad
+        manual = QHBoxLayout()
+        fields = QVBoxLayout()
+        fields.addLayout(row(label("Azimuth °"), self.azimuth, label("Elevation °"), self.elevation))
+        fields.addWidget(self.point_button)
+        fields.addLayout(row(self.track_button, self.hold_button))
+        manual.addLayout(fields, 2)
+        manual.addLayout(direction_pad(self.jog_buttons, self.zero_button, self.legacy_actions), 1)
+        layout.addLayout(manual)
         self.attach(layout, self.pointer_status)
         self.attach(layout, self.ground_gps_title)
         self.attach(layout, self.ground_gps)
@@ -939,6 +853,34 @@ class StationWindow(InstrumentWindow):
             ("bms", "BMS / enabled & triggered protections", rp.protections),
         ):
             self.attach(self.card(key, title), widget, 1)
+        telemetry = self.cards["telemetry"].layout()
+        heading = row(telemetry.takeAt(0).widget())
+        heading.addStretch()
+        self.away_text_controls = QWidget()
+        self.away_text_controls.setObjectName("transparent")
+        sizes = QHBoxLayout(self.away_text_controls)
+        sizes.setContentsMargins(0, 0, 0, 0)
+        sizes.setSpacing(6)
+        self.away_text_size = QSlider(Qt.Orientation.Horizontal)
+        self.away_text_size.setRange(11, 20)
+        self.away_text_size.setPageStep(1)
+        self.away_text_size.setMinimumWidth(66)
+        self.away_text_size.setMaximumWidth(115)
+        self.away_text_size.setStyleSheet("QSlider { background: transparent; }")
+        self.away_text_size.setAccessibleName("Away telemetry and GPS text size in pixels")
+        self.away_text_size.setToolTip("Adjust text in both the telemetry and GPS tables")
+        saved = self.layout_preferences.get("away_text_px")
+        if type(saved) is int and self.away_text_size.minimum() <= saved <= self.away_text_size.maximum():
+            self.away_text_size.setValue(saved)
+        self.away_text_readout = label("", "muted")
+        self.away_text_readout.setMinimumWidth(32)
+        sizes.addWidget(label("Text size", "muted"))
+        sizes.addWidget(self.away_text_size)
+        sizes.addWidget(self.away_text_readout)
+        heading.addWidget(self.away_text_controls)
+        telemetry.insertLayout(0, heading)
+        self.away_text_size.valueChanged.connect(self.update_away_text)
+        self.away_text_size.sliderReleased.connect(self.save_workspace_preferences)
         layout = self.card("commands", "ROCKET COMMANDS")
         grid = QGridLayout()
         grid.setSpacing(4)
@@ -1070,19 +1012,51 @@ class StationWindow(InstrumentWindow):
         grid.addWidget(widget, r, c, rs, cs)
         widget.show()
 
+    def update_away_text(self, value=None):
+        size = self.away_text_size.value()
+        self.away_text_readout.setText(f"{size} px")
+        extra = size - self.away_text_size.minimum() if self.station_mode == "away" else 0
+        if self.station_mode == "away":
+            self.flight_grid.setColumnStretch(0, 42 - extra)
+            self.flight_grid.setColumnStretch(2, 28 + extra)
+        for table in (self.rocket_panel.telemetry, self.rocket_panel.gps):
+            table.setStyleSheet(
+                f"QTableWidget {{ font-size: {size}px; }}"
+                "QTableWidget::item { padding: 0px 3px; }"
+                f"QHeaderView:horizontal, QHeaderView::section:horizontal {{ font-size: {size - 1}px; }}"
+                "QHeaderView::section:vertical { padding: 0px; }"
+                if extra else ""
+            )
+            rows = table.verticalHeader()
+            rows.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents if extra else QHeaderView.ResizeMode.Fixed)
+            rows.setDefaultSectionSize(19)
+            if extra:
+                table.setMinimumHeight(0)
+            else:
+                for row_index in range(table.rowCount()):
+                    table.setRowHeight(row_index, 19)
+        if value is not None and not self.away_text_size.isSliderDown():
+            self.save_workspace_preferences()
+
+    def save_workspace_preferences(self):
+        self.layout_preferences["away_text_px"] = self.away_text_size.value()
+        try:
+            write_json(self.station_path, self.layout_preferences)
+        except OSError as exc:
+            self.statusBar().showMessage(f"Workspace preference not saved: {exc}", 8000)
+
     def set_station_mode(self, value, persist=True):
         if not self.workspace_ready:
             return
-        if value not in ("base", "away", "video", "launch_v2"):
-            raise ValueError("Station mode must be base, launch_v2, away or video")
+        if value not in ("base", "away", "video"):
+            raise ValueError("Station mode must be base, away or video")
         if self.profile_locked and value != self.profile.layout:
             return
-        if value == "launch_v2" and self.base_tabs is None:
-            raise ValueError("Choose Base station · Launch v2 at startup to configure its launch hardware")
         self.station_mode = value
+        self.away_text_controls.setVisible(value == "away")
         video = value == "video"
         self.setMinimumSize(*(1000, 600) if video else (1280, 800))
-        self.workspace_title.setText("BASE STATION" if self.main_base or value == "launch_v2" else "VIDEO / v0a" if video else "ROCKET / v0a")
+        self.workspace_title.setText("BASE STATION" if self.main_base else "VIDEO / v0a" if video else "ROCKET / v0a")
         for widget in (self.mission_label, self.poll_button, self.health, self.metric_strip, self.banner):
             widget.setVisible(not video)
         # Playback controls have one owner and retain their signals and state.
@@ -1090,7 +1064,7 @@ class StationWindow(InstrumentWindow):
         self.replay_controls.show()
         self.align_time_button.setVisible(not video)
         self.mount.zoom = 1.4 if value == "base" else 1.0
-        for grid in (self.flight_grid, self.systems_grid, *self.base_grids.values()):
+        for grid in (self.flight_grid, self.systems_grid):
             while grid.count():
                 item = grid.takeAt(0)
                 if item.widget():
@@ -1141,8 +1115,6 @@ class StationWindow(InstrumentWindow):
                 self.systems_grid.setColumnStretch(i, weight)
             if self.isVisible():
                 self.companion.show()
-        elif value == "launch_v2":
-            self.place_base_station_cards()
         elif value == "away":
             self.companion.hide()
             for args in (
@@ -1168,6 +1140,7 @@ class StationWindow(InstrumentWindow):
                     self.place(self.flight_grid, stream, 0, column)
                     self.flight_grid.setColumnStretch(column, 1)
             self.flight_grid.setRowStretch(0, 1)
+        self.update_away_text()
         title_profile = self.profile if self.profile_locked else profile_for_layout(value, self.profile)
         self.setWindowTitle(title_profile.window_title)
         self.companion.setWindowTitle(f"{title_profile.window_title} · Systems")
@@ -1175,11 +1148,8 @@ class StationWindow(InstrumentWindow):
         self.station_selector.setCurrentIndex(self.station_selector.findData(value))
         self.station_selector.blockSignals(False)
         if persist:
-            try:
-                self.station_path.parent.mkdir(parents=True, exist_ok=True)
-                self.station_path.write_text(json.dumps({"station": value}, indent=2) + "\n")
-            except OSError as exc:
-                self.statusBar().showMessage(f"Workspace preference not saved: {exc}", 8000)
+            self.layout_preferences["station"] = value
+            self.save_workspace_preferences()
         self.last_ui = self.last_table = 0
         self.refresh()
         QTimer.singleShot(0, self.rescale_videos)
@@ -1196,9 +1166,7 @@ class StationWindow(InstrumentWindow):
             self.away_flight_dialog.raise_()
             self.away_flight_dialog.activateWindow()
             return
-        if self.station_mode == "launch_v2":
-            self.base_tabs.setCurrentIndex(4)
-        elif self.station_mode != "base":
+        if self.station_mode != "base":
             self.set_station_mode("base")
         self.flight_3d_dialog.load_reference()
         self.flight_3d_dialog.tick()
@@ -1362,6 +1330,12 @@ class StationWindow(InstrumentWindow):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        if self.workspace_ready and self.site_coordinates is not None:
+            profile = self.profile
+            self.station_identity.setText(
+                f"{profile.station_label} · {profile.vehicle_label}" if event.size().width() < 1500
+                else self.full_station_identity
+            )
         if self.workspace_ready and self.station_mode == "video":
             QTimer.singleShot(0, self.rescale_videos)
 
@@ -1377,6 +1351,8 @@ class StationWindow(InstrumentWindow):
             return
         c = self.controller
         video = self.station_mode == "video"
+        if self.site_coordinates is not None:
+            self.site_coordinates.refresh()
         units = DisplayUnits(c.settings.display_units)
         for key, title in (("altitude", "VERTICAL PROFILE / " + units.unit("distance")),
                            ("gnc_rates", "ANGULAR RATES / " + units.unit("rate"))):
@@ -1422,10 +1398,6 @@ class StationWindow(InstrumentWindow):
         if self.launch_station:
             self.launch_links.refresh()
             selected = c.selected_away_station
-            if self.base_route is not None:
-                previous = self.base_route.blockSignals(True)
-                self.base_route.setCurrentIndex(max(0, self.base_route.findData(selected)))
-                self.base_route.blockSignals(previous)
             if self.main_base:
                 self.pointer_preview.refresh()
             else:
@@ -1440,8 +1412,6 @@ class StationWindow(InstrumentWindow):
             if self.main_base:
                 self.health.setText("UPLINK UNKNOWN" + (" · IRIS TARGET UNKNOWN" if self.iris_links is not None else ""))
                 self.health.setToolTip(local_status + " · " + network)
-            if self.station_mode == "launch_v2" and self.iris_links is not None:
-                self.health.setText(self.health.text() + "   /   IRIS BOARD TARGET · UNKNOWN")
             if c.mode == "LIVE":
                 self.banner.setText(self.banner.text() + " · UPLINK SWITCH PROTOCOL PENDING")
         if self.profile.layout == "away":
@@ -1458,8 +1428,6 @@ class StationWindow(InstrumentWindow):
             return
         for table in (
             self.actuators,
-            self.rocket_panel.telemetry,
-            self.rocket_panel.gps,
             self.rocket_panel.servos,
             self.rocket_panel.cells,
             self.rocket_panel.power,
@@ -1505,7 +1473,6 @@ class StationWindow(InstrumentWindow):
                 set_cell(table, r, 0, DisplayUnits(c.settings.display_units).label(name))
                 if not c.display_latest:
                     set_cell(table, r, 1, "—")
-                table.setRowHeight(r, 19)
             table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
             table.setColumnWidth(0, round(table.viewport().width() * 0.58))
         set_cell(self.rocket_panel.power, 7, 0, "Temp " + DisplayUnits(c.settings.display_units).unit("temperature"))
@@ -1525,6 +1492,9 @@ class StationWindow(InstrumentWindow):
             self.rocket_panel.protections,
             self.rocket_panel.pyros,
         ):
+            if (self.station_mode == "away" and self.away_text_size.value() > self.away_text_size.minimum()
+                    and table in (self.rocket_panel.telemetry, self.rocket_panel.gps)):
+                continue
             table.setMinimumHeight(
                 sum(table.rowHeight(r) for r in range(table.rowCount()))
                 + table.horizontalHeader().height()

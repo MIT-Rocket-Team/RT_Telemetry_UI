@@ -14,7 +14,7 @@ The station network works independently of the rocket firmware. Use **Missions**
 | Antenna orientation | Virtual pointers report simulated angles. Physical pointers show the last target sent by Away. Hold ends tracking updates. A move already in progress may continue. |
 | LTU-XR | In **Radios…**, assign a management address to each GS. Green shows capacity, orange shows usage, and the GS color and dBm value show signal strength. Station heartbeat RTT measures the application link. |
 
-Other workspaces support local recordings and replay, portable flights, OpenRocket simulation, virtual pointer rehearsal and Iris APRS reception through Dire Wolf. Launch v2 keeps its tabbed layout.
+Other workspaces support local recordings and replay, portable flights, OpenRocket simulation, virtual pointer rehearsal and Iris APRS reception through Dire Wolf.
 
 ## Remaining work
 

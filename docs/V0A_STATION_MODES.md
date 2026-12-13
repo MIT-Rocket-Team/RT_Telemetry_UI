@@ -1,12 +1,12 @@
 # v0a station workspaces and ground-station connections
 
-v0a organizes the monitor by station and operator role. The launch-site computer offers **Base station**, a single live workspace without tabs, and **Base station · Launch v2**, a separate single-window layout with tabs. Four numbered Away stations each offer Telemetry or Video. Balius has two system video channels; Iris has three, distributed across the stations.
+v0a organizes the monitor by station and operator role. The launch-site computer offers **Base station**, a single live workspace without tabs. Four numbered Away stations each offer Telemetry or Video. Balius has two system video channels; Iris has three, distributed across the stations.
 
 ## Startup wizard
 
 Every normal launch asks for:
 
-1. **Station**: Base station (one display, no tabs), Base station · Launch v2 (one display with tabs), or Away 1, 2, 3 or 4.
+1. **Station**: Base station (one display, no tabs), or Away 1, 2, 3 or 4.
 2. **Role**: Telemetry or Video.
 3. **Vehicle**: Balius (Digital + Analog) or Iris (Sustainer Digital + Sustainer Analog + Booster Analog).
 4. **Launch site**: URRG or a custom location.
@@ -18,8 +18,6 @@ During a session, **File → Forget setup on next launch** clears only the remem
 A new mission is named **Balius Launch** or **Iris Launch**, according to the selected vehicle. URRG automatically sets the rocket launch-pad coordinates and, at Away stations, the selected station's antenna coordinates. Base shows its own site reference but has no local antenna pointer. A custom launch site is entered in the mission editor. Elevations still need to be entered separately. Opening a saved mission or flight restores its own name and locations. The selected station identity appears at the top of the window and remains fixed for that session; relaunch to change it.
 
 **Base station / Telemetry** opens one live workspace, with its instruments visible together and no second display or operational tabs.
-
-**Base station · Launch v2 / Telemetry** uses the same launch-site hardware configuration in one window. It keeps rocket state, key telemetry and the Away communication-route selector visible while tabs expose supporting instruments. Its Video role uses the existing launch-site video workspace.
 
 **Away / Telemetry** opens one reduced workspace with main rocket telemetry, the compact 3D rocket pose and antenna pointing.
 
@@ -35,16 +33,13 @@ Video does not appear in either telemetry workspace. The video operator does not
 # Main Base station, without tabs:
 .venv/bin/python -m rocket_gnc_monitor --station base --vehicle balius --launch-site urrg --skip-setup
 
-# Secondary tabbed Base station:
-.venv/bin/python -m rocket_gnc_monitor --station launch-v2 --vehicle balius --launch-site urrg --skip-setup
-
 # Packaged Mac app:
 dist/RT_Telemetry_UI.app/Contents/MacOS/RT_Telemetry_UI --site away3 --role video --vehicle iris --launch-site urrg --skip-setup
 ```
 
-`--site` accepts `launch`, `away1`, `away2`, `away3`, `away4`; `--role` accepts `telemetry`, `video`; `--vehicle` accepts `balius`, `iris`; `--launch-site` accepts `urrg`, `custom`. The previous `base` argument remains an alias for `launch`, including with the legacy `--station` flag. These flags override the corresponding defaults or explicitly remembered choices. Omit `--skip-setup` to review them in the wizard; include it to start directly with the resolved profile. Adjust the executable path if the Mac app has been installed elsewhere, keeping it inside its complete `.app` bundle.
+`--site` accepts `launch`, `away1`, `away2`, `away3`, `away4`; `--role` accepts `telemetry`, `video`; `--vehicle` accepts `balius`, `iris`; `--launch-site` accepts `urrg`, `far`, `custom`. The previous `base` argument remains an alias for `launch`, including with the legacy `--station` flag. These flags override the corresponding defaults or explicitly remembered choices. Omit `--skip-setup` to review them in the wizard; include it to start directly with the resolved profile. Adjust the executable path if the Mac app has been installed elsewhere, keeping it inside its complete `.app` bundle.
 
-`--remember-setup` checks the remembering option; `--no-remember-setup` clears it. With `--skip-setup`, these explicitly save the resolved profile or remove the remembered startup choices, respectively. Without either flag, skipping setup leaves the remembering preference and saved choices unchanged. `--station base` or its `launch` alias selects the main Base workspace; `launch-v2` selects the secondary tabbed Base workspace; `away` and `video` select Away 1 Telemetry and Away 1 Video. None bypass setup without `--skip-setup`. Smoke-test flags bypass setup, except the dedicated controller-free `--setup-smoke`.
+`--remember-setup` checks the remembering option; `--no-remember-setup` clears it. With `--skip-setup`, these explicitly save the resolved profile or remove the remembered startup choices, respectively. Without either flag, skipping setup leaves the remembering preference and saved choices unchanged. `--station base` or its `launch` alias selects the Base workspace. `away` and `video` select Away 1 Telemetry and Away 1 Video. None bypass setup without `--skip-setup`. Smoke-test flags bypass setup, except the dedicated controller-free `--setup-smoke`.
 
 The main Base station is LIVE-only. Other workspaces can select their supported data modes:
 
@@ -53,21 +48,9 @@ The main Base station is LIVE-only. Other workspaces can select their supported 
 | LIVE | Physical connections start closed. Base connects one telemetry board for downlink reception/polling. Away stations connect their downlink board, pointer and cameras explicitly. Join a mission to connect Base and Away applications. Base uplink enable requires firmware support. |
 | REPLAY | A saved flight/session, with playback controls and physical command isolation. |
 
-## Base station · Launch v2: one display
-
-The secondary Launch v2 layout keeps the rocket-state badge, key flight metrics and the Away 1–4 communication-route selector visible above five tabs:
-
-- **Flight**: rocket orientation, vertical profile, ground track, full telemetry and GPS.
-- **Systems**: commands, power, battery/BMS, recovery, actuator readouts and GNC plots.
-- **Mission & replay**: launch setup, wind, OpenRocket simulation, saved-flight controls and diagnostics.
-- **Network**: USB telemetry connection, uplink and Iris target placeholders, Away links and the manual status link, with APRS available for Iris only.
-- **3D simulation**: the full reference-trajectory renderer and playback controls.
-
-Launch v2 keeps the route selector above the tabs. Use the main Base layout for antenna preview and control. Both layouts use one local telemetry board and the same launch-site reference.
-
 ## Base station: main live workspace
 
-The main Base station uses one window without tabs. Telemetry and GPS, rocket pose, power and battery/BMS readouts, command controls and recovery information remain together. The rocket-state badge sits at the top-right beside Settings. Recovery is a compact upper-right panel, with BMS spanning beneath both Batteries and Recovery. Diagnostics and the antenna preview share the bottom-right corner, and each live plot has its legend beside its title. Beneath the rocket, **Away Station Connections** fills the column width while retaining the former status block's height. Its four tiles form a 2×2 grid: GS1/GS2 above GS3/GS4. The former manual network/APRS controls are not exposed in this workspace; Launch v2 retains its existing controls.
+The main Base station uses one window without tabs. Telemetry and GPS, rocket pose, power and battery/BMS readouts, command controls and recovery information remain together. The rocket-state badge sits at the top-right beside Settings. Recovery is a compact upper-right panel, with BMS spanning beneath both Batteries and Recovery. Diagnostics and the antenna preview share the bottom-right corner, and each live plot has its legend beside its title. Beneath the rocket, **Away Station Connections** fills the column width while retaining the former status block's height. Its four tiles form a 2×2 grid: GS1/GS2 above GS3/GS4. The former manual network/APRS controls are not exposed in this workspace.
 
 Window titles identify the station, role and vehicle, for example **Base Station Telemetry (Balius)** or **Away Station 1 (GS1) Video (Iris)**. Opening or saving a flight does not replace this identity with a filename.
 
@@ -79,7 +62,7 @@ Every 2D telemetry graph has **Reset view** and **Fit** at its top-right, in a r
 
 Under **Diagnostics**, choose GS1–GS4 in **Antenna**. The preview identifies the station, current owner and simulated pose or last physical target. In a live mission, **Take control** locks the selector to that station. Use **Controls…** for the selected antenna and **Return** to hand it back. Away can request control back and retains Hold and Disconnect. The station also regains control after three seconds without renewal.
 
-The workspace omits OpenRocket/reference simulation comparison, recording, flight-file and replay controls, including their menu actions. Its rocket pose, plots, telemetry/GPS and diagnostics follow live reception only. Use the separate **Launch v2** workspace for simulation, recording, saved-flight loading or replay; those features retain their existing behavior there.
+The workspace omits OpenRocket/reference simulation comparison, recording, flight-file and replay controls, including their menu actions. Its rocket pose, plots, telemetry/GPS and diagnostics follow live reception only.
 
 At Away stations, the antenna controls show current/commanded angles, articulated visualization, manual pointing and trajectory following. The antenna and full trajectory renderers retain their orbit/zoom controls: drag to orbit, scroll to zoom and use their displayed view controls to restore the camera. They animate independently of telemetry arrival. The compact rocket pose uses the separate camera controls described below. Reference attitude, raw telemetry gyro integrals and path-aligned illustrations are labelled according to their source; missing telemetry orientation is explicitly unavailable.
 
@@ -101,9 +84,9 @@ The source selector defaults to **Telemetry** and follows the selected LIVE or R
 
 The current telemetry protocol also provides no confirmed motor-burning or parachute-deployment status: those indicators remain **unknown**. Flight phase and pyro-fired flags do not confirm ignition, current motor burn or parachute deployment, and the display does not infer those effects from them.
 
-In **Launch v2**, Away telemetry and the legacy instrument view, choose **OpenRocket reference** to display the loaded simulation's orientation and flight events instead. The main Base station exposes only the telemetry source. The simulation already provides valid body-to-ENU quaternions with the nose along body +Z; their interpretation is unchanged by the telemetry correction. Selecting the reference opens or focuses the existing 3D playback controls: the **3D simulation** tab in Launch v2, the optional 3D flight window at Away stations, or the legacy 3D flight dialog. Use **Play**, the time slider or **Jump to event…** to examine ignition, burnout and recovery. The compact pane shows its reference time and whether playback is paused, playing or following monitor time. A flame follows simulated motor-burning intervals; a parachute follows recorded simulation deployment events. Missing attitude or event information remains labelled unavailable or illustrative. A partial event list without motor or deployment history leaves the corresponding effect unknown. Selecting a reference never fills gaps in the Telemetry source with simulation values.
+In Away telemetry and the legacy instrument view, choose **OpenRocket reference** to display the loaded simulation's orientation and flight events instead. The main Base station exposes only the telemetry source. The simulation already provides valid body-to-ENU quaternions with the nose along body +Z; their interpretation is unchanged by the telemetry correction. Selecting the reference opens or focuses the existing 3D playback controls: the optional 3D flight window at Away stations, or the legacy 3D flight dialog. Use **Play**, the time slider or **Jump to event…** to examine ignition, burnout and recovery. The compact pane shows its reference time and whether playback is paused, playing or following monitor time. A flame follows simulated motor-burning intervals; a parachute follows recorded simulation deployment events. Missing attitude or event information remains labelled unavailable or illustrative. A partial event list without motor or deployment history leaves the corresponding effect unknown. Selecting a reference never fills gaps in the Telemetry source with simulation values.
 
-For simulation playback without hardware in a workspace that supports it, load or generate an OpenRocket reference containing flight events, select **OpenRocket reference**, leave **Follow monitor time** unchecked (**Monitor time** in Launch v2), and use its playback controls. This operates the visualization only. Switching back to **Telemetry** restores its raw integral readouts and own status information; current telemetry input returns to **ORIENTATION UNAVAILABLE**.
+For simulation playback without hardware in a workspace that supports it, load or generate an OpenRocket reference containing flight events, select **OpenRocket reference**, leave **Follow monitor time** unchecked, and use its playback controls. This operates the visualization only. Switching back to **Telemetry** restores its raw integral readouts and own status information; current telemetry input returns to **ORIENTATION UNAVAILABLE**.
 
 ## Rocket state and window controls
 
@@ -119,9 +102,7 @@ For **Balius in the main Base station**, the state badge, telemetry State row, l
 
 These are the five red state nodes from the supplied Balius diagram. Its timer annotations describe transitions and do not add states. The numeric codes **0–4 are provisional and may change with the final firmware enum**. Advance State presents the adjacent from/to states in this sequence and refuses to advance beyond `LOW_BATTERY`; it also requires fresh state telemetry and normal command permission, then rechecks the state before sending.
 
-The secondary **Launch v2** workspace retains the existing decoder and state interpretation; this provisional mapping does not rewrite its packets, recordings or state names. Iris also keeps its existing interpretation. Those views show green **GROUND_TESTING**, blue **PREFLIGHT**, red **FLIGHT**, and orange **POST_APOGEE**, **MAIN** or **END**. Unknown states and missing telemetry are black in every workspace. The smaller caption identifies LIVE or REPLAY; stale live telemetry retains its last state with an explicit **STALE** label. The badge does not infer state from a simulation and does not indicate that commands are enabled.
-
-The main Base station keeps its live instruments together; Launch v2 uses tabs for supporting panels. Neither opens a companion Systems display. On macOS, **⌘W** closes the active window or dialog and **⌘Q** ends the workspace. Closing the main window stops its workers and connections. Settings and confirmations remain separate dialogs.
+Base station keeps its live instruments in one window. On macOS, **⌘W** closes the active window or dialog and **⌘Q** ends the workspace. Closing the main window stops its workers and connections. Settings and confirmations remain separate dialogs.
 
 ## Video role
 
@@ -207,7 +188,7 @@ Host/port/filter choices are stored in `station_network.json` in the application
 
 ## Mission and antenna positions
 
-The mission stores launch and antenna locations for simulation and virtual rehearsal in workspaces that expose those tools, including Launch v2 and Away telemetry. The main Base station uses its startup location choice without simulation or saved-flight controls. Physical pointer tracking retains the legacy frozen ground-receiver GPS convention and Send to AntPtr action. Launch entry accepts decimal latitude/longitude, MGRS or Plus Codes, with URRG as a preset. Antenna entry accepts decimal latitude/longitude, MGRS or a position relative to launch.
+The mission stores launch and antenna locations for simulation and virtual rehearsal in workspaces that expose those tools, including Away telemetry. The Base header edits the launch pad. The Away header edits the center of that station’s antenna rotating table. Choose MGRS or decimal latitude and longitude, then press Enter to apply. Esc discards the edit. Elevations stay unchanged. Physical pointer tracking retains the legacy frozen ground-receiver GPS convention and Send to AntPtr action. Launch entry accepts decimal latitude/longitude, MGRS or Plus Codes, with URRG as a preset. Antenna entry accepts decimal latitude/longitude, MGRS or a position relative to launch.
 
 Choosing **URRG** in the startup wizard sets the launch pad to `18TUN2061530290` and, at Away stations, the antenna to the preset for the selected station. Base shows its coordinate as a site reference and does not create a local pointer location:
 
@@ -227,7 +208,7 @@ To rehearse without hardware at an Away station: load or simulate a reference, s
 
 ## Developer integration
 
-`station_profile.py` owns the immutable `StationProfile` and its validated, atomic JSON persistence, including the launch-site choice. The internal station key `base` is retained for saved-profile compatibility; public `launch` values normalize to that key and display as Base station. The default `standard` display mode selects the main live workspace without tabs. The optional `display_mode="launch_v2"` selects the secondary tabbed workspace without changing the hardware identity. `standard` is omitted from saved JSON for compatibility, and Away profiles reset it to `standard`. Explicitly remembered startup choices use `startup-choices.json` in the application data directory; legacy `station-profile.json` and `station-layout.json` do not seed startup defaults. `startup_wizard.py` is a controller-free four-page Qt wizard; `__main__.py` resolves opted-in/CLI defaults and waits for acceptance before constructing `StationWindow`. Startup configuration supplies the new mission's vehicle-based name and optional URRG launch/Away-pointer positions; in workspaces that permit saved-flight loading, the loaded mission remains authoritative. Smoke flags bypass interactive setup, while `--setup-smoke` only renders the wizard.
+`station_profile.py` owns the immutable `StationProfile` and its validated, atomic JSON persistence, including the launch-site choice. The internal station key `base` is retained for saved-profile compatibility; public `launch` values normalize to that key and display as Base station. The default `standard` display mode selects the main live workspace without tabs. Older tabbed preferences open in the standard Base workspace. Explicitly remembered startup choices use `startup-choices.json` in the application data directory; legacy `station-profile.json` and `station-layout.json` do not seed startup defaults. `startup_wizard.py` is a controller-free four-page Qt wizard; `__main__.py` resolves opted-in/CLI defaults and waits for acceptance before constructing `StationWindow`. Startup configuration supplies the new mission's vehicle-based name and optional URRG launch/Away-pointer positions; in workspaces that permit saved-flight loading, the loaded mission remains authoritative. Smoke flags bypass interactive setup, while `--setup-smoke` only renders the wizard.
 
 `station_workspace.py` assembles the role-specific cards over one inherited instrument owner. An explicit profile fixes identity and role for the window lifetime. Video role gates hidden serial menu actions and connection callbacks; it keeps recording shortcuts and file/replay controls. Telemetry retains the original shortcuts and device gating. The legacy constructor without an explicit profile supports prior layout-switching integrations.
 

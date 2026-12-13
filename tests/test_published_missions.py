@@ -3,7 +3,7 @@ import uuid
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from rocket_gnc_monitor.network import NetworkRuntime
 from rocket_gnc_monitor.network.missions import make_invite, mission_code, read_invite
@@ -61,6 +61,10 @@ def test_create_find_by_invite_join_and_leave(qtbot, tmp_path):
         ad.refresh()
         assert "Connected to Base" in ad.membership.text()
         assert ad.code.text() == code and ad.code.isVisible()
+        assert ad.mission_card.name.text() == "Balius Pad Test"
+        assert ad.mission_card.count.text() == "2 / 10 connected"
+        assert base.connected_computers() == away.connected_computers() == {("launch", "telem"), ("gs1", "telem")}
+        assert bw.workspace_network.text() == aw.workspace_network.text() == "Mission: Balius Pad Test (2)"
         assert away.runtime.mission_id == mission
         assert not away.runtime.info().get("published_mission_title")
         bd.leave_mission()
@@ -72,11 +76,64 @@ def test_create_find_by_invite_join_and_leave(qtbot, tmp_path):
         assert bd.code.text() == code
         ad.leave_mission()
         assert away.runtime.mission_id is None
+        assert not ad.mission_card.isVisible()
+        assert aw.workspace_network.text() == "Missions…"
     finally:
         ad.close()
         bd.close()
         aw.close()
         bw.close()
+
+
+def test_connected_computers_filter_duplicate_stale_and_unrelated_peers(qtbot, tmp_path):
+    window, bridge, dialog = station(qtbot, tmp_path, "base")
+    try:
+        bridge.publish_mission("CCJM")
+        qtbot.waitUntil(lambda: bridge.runtime.state == "LISTENING")
+        info = bridge.runtime.info()
+        online = dict(state="ONLINE", synchronized=True, info=info | dict(station="gs1"))
+        bridge.peers = [
+            online, online.copy(), online | dict(info=info | dict(role="video")),
+            online | dict(info=info | dict(station="gs1", role="video")),
+            online | dict(info=info | dict(station="gs2"), state="STALE"),
+            online | dict(info=info | dict(station="gs2"), conflict=True),
+            online | dict(info=info | dict(station="gs3"), synchronized=False),
+            online | dict(info=info | dict(station="gs3", mission_id=str(uuid.uuid4()))),
+            online | dict(info=info | dict(station="gs4", vehicle_mode="iris")),
+            online | dict(info=info | dict(station="gs4", source_mode="replay")),
+        ]
+        assert bridge.connected_computers() == {("launch", "telem"), ("launch", "video"),
+                                                ("gs1", "telem"), ("gs1", "video")}
+    finally:
+        dialog.close()
+        window.close()
+
+
+def test_mission_card_and_ten_rows_fit_without_scrolling(qtbot, tmp_path):
+    window, bridge, dialog = station(qtbot, tmp_path, "base")
+    try:
+        label = next(item for item in dialog.findChildren(QLabel) if item.buddy() is dialog.join_code)
+        centers = [w.mapTo(dialog, w.rect().center()).y() for w in (label, dialog.join_code)]
+        assert abs(centers[0] - centers[1]) <= 1
+        bridge.publish_mission("CCJM")
+        qtbot.waitUntil(lambda: bridge.runtime.state == "LISTENING")
+        bridge.timer.stop()
+        bridge.peers = [
+            dict(info=bridge.runtime.info() | dict(station=site, role=role), state="ONLINE",
+                 synchronized=True, endpoint=f"http://127.0.0.1:{9000+i}")
+            for i, (site, role) in enumerate(dialog.mission_card.indicators)
+        ]
+        dialog.refresh()
+        QApplication.processEvents()
+        assert dialog.mission_card.count.text() == "10 / 10 connected"
+        assert dialog.copy_code.y() < dialog.copy.y() < dialog.leave.y()
+        assert dialog.table.rowCount() == 10
+        assert dialog.table.verticalScrollBar().maximum() == 0
+        card = dialog.mission_card
+        assert 0 < dialog.table.y() - card.mapTo(dialog, card.rect().bottomLeft()).y() <= 24
+    finally:
+        dialog.close()
+        window.close()
 
 
 def test_named_base_only_and_validation(tmp_path):

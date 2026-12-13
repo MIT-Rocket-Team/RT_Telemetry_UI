@@ -9,6 +9,10 @@ import serial
 from serial.tools import list_ports
 from .protocol import TelemetryDecoder
 
+# Barometric altitude is AGL. Confirm the live wire scale against the FC code.
+# Simulation and archived frames keep their own decoder defaults.
+LIVE_BARO_METERS_PER_UNIT = 1.0
+
 
 def serial_device_key(device):
     """macOS tty/cu aliases identify the same physical serial transport."""
@@ -41,7 +45,10 @@ class SerialWorker:
         self.stop_event = threading.Event()
         self.poll_event = threading.Event()
         self.commands = queue.Queue(maxsize=1 if role == "pointer" else 64)
-        self.decoder = TelemetryDecoder(on_accepted=self._accepted) if role == "telemetry" else None
+        self.decoder = (
+            TelemetryDecoder(on_accepted=self._accepted, baro_m_per_unit=LIVE_BARO_METERS_PER_UNIT)
+            if role == "telemetry" else None
+        )
         self.connection = None
         self.thread = threading.Thread(target=self.run, name=f"{role}-serial", daemon=True)
         self.thread.start()

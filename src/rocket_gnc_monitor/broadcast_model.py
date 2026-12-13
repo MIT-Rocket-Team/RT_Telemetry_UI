@@ -133,8 +133,10 @@ class BroadcastTelemetry:
         # FC-generated samples use a different basis and are not qualified here.
         standard_mission = bool(mission) and state.get("basis") == "flight-events"
         baro = values.get("baro_altitude") or {}
+        # Older live stations sent the same AGL field with an unknown datum.
+        live_baro = scope.mode == "live" and payload.get("packet", {}).get("protocol") == "rocket-telemetry"
         datum = {"agl_launch": "above_launch", "msl": "msl", "wgs84_ellipsoid": "ellipsoid"}.get(
-            baro.get("datum"), "above_launch" if standard_mission else datum_override
+            baro.get("datum"), "above_launch" if standard_mission or live_baro else datum_override
         )
         altitude = baro.get("value_m") if datum != "unknown" and finite(baro.get("value_m")) else None
         vector = values.get("velocity_enu_m_s")

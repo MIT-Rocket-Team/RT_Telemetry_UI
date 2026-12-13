@@ -49,6 +49,8 @@ def test_canonical_observation_retains_exact_bytes_native_fields_and_receiver_pr
     assert base64.b64decode(payload["packet"]["raw_b64"]) == frame()
     assert payload["packet"]["raw_sha256"] == hashlib.sha256(frame()).hexdigest()
     assert payload["values"]["native"] == sample.to_dict()
+    assert payload["values"]["baro_altitude"] == {"value_m": sample.altitude, "datum": "agl_launch"}
+    assert payload["values"]["position"]["alt_datum"] == "unknown"
     assert payload["receiver"]["rssi_dbm"] == sample.rssi
     assert payload["receiver"]["rx_rssi_dbm"] == sample.details["onboard_rssi"]
     assert payload["receiver"]["decoder_gaps"] == "7"
@@ -62,6 +64,16 @@ def test_canonical_observation_retains_exact_bytes_native_fields_and_receiver_pr
                ("motor_ignited", "motor_burning", "parachute_deployed"))
     sample.details["cells"][0] = 0
     assert payload["values"]["native"]["details"]["cells"][0] == 4
+
+
+def test_live_baro_scale_only_converts_the_barometric_field_once():
+    raw = frame(altitude=100)
+    sample = TelemetryDecoder(baro_m_per_unit=0.3048).feed(raw, received=15)[0]
+    payload = observation(sample, raw=raw)
+    validate_observation(payload)
+    assert payload["values"]["baro_altitude"]["value_m"] == pytest.approx(30.48)
+    assert payload["values"]["position"]["alt_m"] == 100
+    assert base64.b64decode(payload["packet"]["raw_b64"]) == raw
 
 
 def test_iris_desired_target_does_not_establish_identity_or_device_boot():

@@ -185,7 +185,7 @@ def compose(
         text(painter, QRectF(580, 177, 760, 40), view.camera_notice, 24)
 
     available = view.telemetry_status != "unavailable"
-    altitude_labels = {"above_launch": "ABOVE LAUNCH", "msl": "MSL", "ellipsoid": "ELLIPSOID"}
+    altitude_labels = {"above_launch": "AGL", "msl": "MSL", "ellipsoid": "ELLIPSOID"}
     altitude = units.convert(view.altitude_m, "distance") if available else None
     if view.altitude_datum not in altitude_labels:
         altitude = None
@@ -263,6 +263,7 @@ def compose(
     if inset is not None:
         letterbox(painter, inset, QRectF(1424, 148, 448, 252))
         painter.setPen(QPen(QColor(WHITE), 2))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(QRectF(1424, 148, 448, 252))
     if pose is not None:
         draw_pose(painter, pose, QRectF(1424, 148, 448, 252))

@@ -262,6 +262,20 @@ def validate_pointer_status(pointer):
             "Invalid pointer flags")
     require(type(pointer["sequence"]) is int and 0 <= pointer["sequence"] < 2**53, "Invalid pointer sequence")
     require(isinstance(pointer["feedback"], str) and len(pointer["feedback"]) <= 512, "Invalid pointer feedback")
+    if "controls" in pointer:
+        controls = obj(pointer["controls"], ("track_reason", "gps_frozen", "gps_ready", "busy", "playback"))
+        require(isinstance(controls["track_reason"], str) and len(controls["track_reason"]) <= 256,
+                "Invalid tracking status")
+        require(all(type(controls[key]) is bool for key in ("gps_ready", "gps_frozen", "busy")),
+                "Invalid control flags")
+        playback = controls["playback"]
+        if playback is not None:
+            obj(playback, ("start", "end", "time", "speed", "playing"))
+            require(pointer["virtual"] and type(playback["playing"]) is bool, "Invalid playback state")
+            for key in ("start", "end", "time", "speed"):
+                number(playback[key], nullable=False)
+            require(playback["start"] <= playback["time"] <= playback["end"]
+                    and playback["speed"] in (0.25, 0.5, 1, 2, 4), "Invalid trajectory time or rate")
     pose = pointer["pose"]
     if pose is not None:
         require(isinstance(pose, (tuple, list)) and len(pose) == 2

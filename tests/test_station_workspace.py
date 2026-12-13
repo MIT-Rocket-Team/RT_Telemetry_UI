@@ -210,6 +210,36 @@ def test_away_rocket_and_vertical_profile_share_height_equally(station, qtbot, s
     assert station.altitude_plot.height() > 150
 
 
+def test_away_text_slider_scales_both_tables_and_restores_the_preference(station, qtbot, tmp_path):
+    from rocket_gnc_monitor.station_profile import StationProfile
+
+    station.set_station_mode("away")
+    slider = station.away_text_size
+    tables = (station.rocket_panel.telemetry, station.rocket_panel.gps)
+    assert slider.isVisible() and slider.value() == 11
+    slider.setValue(18)
+    station.set_daylight(True, persist=False)
+    refresh(station)
+    qtbot.wait(80)
+    for table in tables:
+        assert table.font().pixelSize() == 18
+        assert table.rowHeight(0) >= table.fontMetrics().height()
+        assert table.horizontalHeader().height() > 23
+    station.set_station_mode("base")
+    assert not slider.isVisible()
+    assert all(table.font().pixelSize() == 11 and table.rowHeight(0) == 19 for table in tables)
+    station.close()
+
+    restored = StationWindow(tmp_path, profile=StationProfile("away2"), auto_place=False)
+    qtbot.addWidget(restored)
+    restored.show()
+    assert restored.away_text_size.value() == 18
+    assert restored.rocket_panel.gps.font().pixelSize() == 18
+    restored.away_text_size.setValue(11)
+    assert restored.rocket_panel.telemetry.font().pixelSize() == 11
+    restored.close()
+
+
 def test_companion_closes_independently_and_owner_stops_all_timers(station, qtbot):
     w, c = station, station.controller
     assert c.timer.isActive()

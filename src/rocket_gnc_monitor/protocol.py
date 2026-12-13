@@ -10,7 +10,10 @@ from .domain import Sample, finite
 class TelemetryDecoder:
     FRAME_SIZE = 144
 
-    def __init__(self, on_rejected=None, on_accepted=None):
+    def __init__(self, on_rejected=None, on_accepted=None, *, baro_m_per_unit=1.0):
+        if not finite(baro_m_per_unit) or baro_m_per_unit <= 0:
+            raise ValueError("Barometric altitude scale must be positive and finite")
+        self.baro_m_per_unit = baro_m_per_unit
         self.on_rejected = on_rejected
         self.on_accepted = on_accepted
         self.buffer = bytearray()
@@ -124,11 +127,12 @@ class TelemetryDecoder:
             "baro_max_altitude": unpack("H", 76),
             "gps_max_altitude": unpack("H", 78),
         }
+        baro = number("f", 59)
         return Sample(
             t=(ticks + self.wrap_offset) / 1000,
             sequence=seq,
             source="LIVE",
-            altitude=number("f", 59),
+            altitude=baro * self.baro_m_per_unit if baro is not None else None,
             velocity=number("f", 122),
             latitude=latitude,
             longitude=longitude,

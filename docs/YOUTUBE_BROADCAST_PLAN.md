@@ -275,14 +275,14 @@ Retain canonical observation metadata at the accepted network-event boundary. Th
 
 | Canonical input | Broadcast mapping and availability |
 | --- | --- |
-| `values.baro_altitude.value_m` and `.datum` | Use finite metres; map `agl_launch` → `above_launch`, `msl` → `msl`, `wgs84_ellipsoid` → `ellipsoid`; `unknown` stays unknown and the selected preset suppresses that altitude value |
+| `values.baro_altitude.value_m` and `.datum` | Use finite meters. Map `agl_launch` to `above_launch` (AGL), `msl` to `msl`, and `wgs84_ellipsoid` to `ellipsoid`. For an unknown datum use the documented source definition if available, otherwise suppress the value. |
 | `values.position.alt_m` and `.alt_datum` | A separately qualified GPS altitude source only; never silently replace barometric altitude or invent its datum |
 | `values.velocity_enu_m_s` | Use the signed up component only under a validated, supported ENU schema. The inspected publisher currently emits null |
 | `values.native.velocity` under `rocket-telemetry.sample/1` | Units are m/s, but the generic scalar does not establish vertical semantics. Leave the vertical readout unavailable unless the specific decoder/mission contract qualifies it |
 | `values.state`, `values.flight_status`, `values.simulation_display` | Keep their schema, evidence and packet association; only the appropriate state/pose/event adapter may produce audience labels |
 | `vehicle.id`, `receiver`, `observation_id`, `timing`, event `received_local_mono` | Preserve vehicle, receiver/boot/connection identity and clock provenance through buffering and source changes |
 
-The current physical publisher defaults barometric datum to unknown and ENU velocity to null. Therefore a healthy packet stream can legitimately leave one or both arc readouts unavailable. M0 must record which fields the actual sources can qualify and what adapter/configuration work is needed; the illustrative JSON is not evidence that real sources already provide those semantics. Do not change raw data or assume zeroing/launch location established a datum. A separate datum/semantics configuration must have an explicit documented basis before it enables a value.
+The physical publisher identifies barometric altitude as AGL. Base Video also recognizes older live rocket packets with an unknown datum. The wire unit remains provisional until the FC code is available. The serial decoder currently uses one meter per unit. ENU velocity remains unavailable unless the source supplies it or the operator documents a signed vertical speed contract.
 
 ## 9. Video selection and resource sharing
 

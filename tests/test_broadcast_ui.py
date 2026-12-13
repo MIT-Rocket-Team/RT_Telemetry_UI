@@ -140,6 +140,20 @@ def test_camera_outage_preserves_prepared_shot_and_requires_recovery(qtbot, tmp_
     window.close()
 
 
+def test_balius_replay_uses_recorded_agl_without_an_override(qtbot, tmp_path):
+    from rocket_gnc_monitor.domain import Sample
+
+    window = StationWindow(tmp_path, profile=StationProfile(station="base", role="video", vehicle="balius"), auto_place=False)
+    qtbot.addWidget(window)
+    window.open_broadcast()
+    window.controller.mode = "REPLAY"
+    window.controller.latest = Sample(t=1, sequence=1, source="REPLAY", altitude=123.25)
+    window.broadcast.refresh_sources()
+    record = window.broadcast.session.telemetry.histories["replay"][-1]
+    assert (record.altitude, record.datum) == (123.25, "above_launch")
+    window.close()
+
+
 def test_small_replay_seek_invalidates_presentation_epoch(qtbot, tmp_path, monkeypatch):
     from types import SimpleNamespace
 

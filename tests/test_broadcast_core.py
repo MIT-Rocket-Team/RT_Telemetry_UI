@@ -1,7 +1,7 @@
 from dataclasses import replace
 
 import pytest
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QColor, QImage
 
 from rocket_gnc_monitor.broadcast_model import (
     BroadcastScope,
@@ -45,18 +45,34 @@ def event(counter=1, arrival=10):
     )
 
 
-def test_canonical_unknown_fields_and_scope_are_never_invented():
+def test_live_baro_is_agl_without_qualifying_velocity_or_orientation():
     scope = BroadcastScope("mission")
     item = event()
     record = BroadcastTelemetry.from_event(item, scope)
-    assert record.altitude is None and record.vertical_speed is None
+    assert (record.altitude, record.datum) == (123.25, "above_launch")
+    assert record.vertical_speed is None
     assert not record.pose.attitude_known
     assert BroadcastTelemetry.from_event(item, replace(scope, vehicle="sustainer")) is None
     assert BroadcastTelemetry.from_event(item, replace(scope, mode="simulation")) is None
-    item["payload"]["values"]["baro_altitude"]["datum"] = "agl_launch"
     qualified = BroadcastTelemetry.from_event(item, scope, vertical_contract=True)
     assert qualified.altitude is not None and qualified.datum == "above_launch"
     assert qualified.vertical_speed is not None
+
+
+@pytest.mark.parametrize("value", [0.0, -2.5, 123.25, None])
+def test_older_live_station_agl_preserves_measurement_and_missing_values(value):
+    item = event()
+    baro = item["payload"]["values"]["baro_altitude"]
+    baro.update(datum="unknown", value_m=value)
+    record = BroadcastTelemetry.from_event(item, BroadcastScope("mission"))
+    assert (record.altitude, record.datum) == (value, "above_launch")
+
+
+def test_unrelated_live_codec_still_needs_a_datum():
+    item = event()
+    item["payload"]["packet"]["protocol"] = "other"
+    item["payload"]["values"]["baro_altitude"]["datum"] = "unknown"
+    assert BroadcastTelemetry.from_event(item, BroadcastScope("mission")).altitude is None
 
 
 def test_history_uses_actual_arrival_dedupes_and_never_selects_future():
@@ -139,6 +155,20 @@ def test_settings_never_restore_on_air_state(tmp_path):
     settings.save(path)
     assert not BroadcastSettings.load(path).timing.calibrated
     assert "mission" not in path.read_text()
+
+
+@pytest.mark.parametrize("completed_events", [(), ("LANDING",)])
+def test_camera_inset_border_preserves_video_after_timeline_markers(qapp, completed_events):
+    main = QImage(320, 180, QImage.Format.Format_RGB888)
+    main.fill(QColor("green"))
+    inset = QImage(320, 180, QImage.Format.Format_RGB888)
+    view = FrameView(scene="Flight", completed_events=completed_events)
+    for color in ("red", "blue"):
+        inset.fill(QColor(color))
+        frame = compose(main, view, DisplayUnits("metric"), QImage(), inset=inset)
+        assert frame.pixelColor(1400, 274) == QColor("green")
+        assert frame.pixelColor(1424, 274) == QColor("#f7f7f7")
+        assert frame.pixelColor(1648, 274) == QColor(color)
 
 
 @pytest.mark.parametrize("units", ["imperial", "metric"])

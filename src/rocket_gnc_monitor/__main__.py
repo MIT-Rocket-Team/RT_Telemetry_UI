@@ -1,8 +1,31 @@
 from __future__ import annotations
 import argparse
+from contextlib import contextmanager
+from itertools import count
 import json
 from pathlib import Path
 import sys
+
+
+@contextmanager
+def station_directory(root):
+    """Reserve one persistent profile for the entire desktop session, including setup."""
+    from PySide6.QtCore import QLockFile
+
+    for number in count(1):
+        directory = root if number == 1 else root / "instances" / str(number)
+        directory.mkdir(parents=True, exist_ok=True)
+        lock = QLockFile(str(directory / "station.lock"))
+        # Sessions can last all day. Only reclaim a lock when its owner is gone.
+        lock.setStaleLockTime(0)
+        if lock.tryLock(0):
+            try:
+                yield directory
+            finally:
+                lock.unlock()
+            return
+        if lock.error() != QLockFile.LockError.LockFailedError:
+            raise OSError(f"Cannot lock the station data directory {directory} ({lock.error().name})")
 
 
 def resolve_profile(args, data_dir):
@@ -77,16 +100,17 @@ def argument_parser():
     parser.add_argument("--no-discovery", action="store_true", help="Disable multicast discovery; use manual peers")
     parser.add_argument("--accept-network-replay", action="store_true", help="Explicitly allow replay sources for network testing")
     parser.add_argument(
-        "--station", choices=["launch", "launch-v2", "base", "away", "video"], metavar="{launch,launch-v2,away,video}",
-        help="Base station workspace: launch or base uses no tabs; launch-v2 uses tabs; away/video keep their existing roles",
+        "--station", choices=["launch", "base", "away", "video"], metavar="{launch,base,away,video}",
+        help="Choose the Base, Away or Video workspace. Launch is an alias for Base.",
     )
     parser.add_argument("--site", choices=["launch", "base", "away1", "away2", "away3", "away4"],
                         metavar="{launch,away1,away2,away3,away4}",
                         help="Base station or numbered away station (1–4); launch and base name the same site")
     parser.add_argument("--role", choices=["telemetry", "video"], help="Computer's display and control role")
     parser.add_argument("--vehicle", choices=["balius", "iris"], help="Rocket and default mission name")
-    parser.add_argument("--launch-site", choices=["urrg", "custom"],
-                        help="URRG sets the launch pad and selected station's coordinates automatically")
+    from .station_profile import LAUNCH_SITES
+    parser.add_argument("--launch-site", choices=LAUNCH_SITES,
+                        help="Use URRG, FAR (estimated station positions), or custom coordinates")
     parser.add_argument("--skip-setup", action="store_true", help="Open directly with defaults and explicit station choices")
     parser.add_argument("--remember-setup", action=argparse.BooleanOptionalAction, default=None,
                         help="Remember (or forget) startup choices; otherwise use the wizard checkbox")
@@ -196,9 +220,8 @@ def main():
             ),
         )
         return 0
-    from PySide6.QtCore import QStandardPaths, QTimer
+    from PySide6.QtCore import QStandardPaths
     from PySide6.QtWidgets import QApplication
-    from PySide6.QtGui import QFontInfo, QFontDatabase
     from . import __version__
     from .fonts import configure_fonts
 
@@ -212,6 +235,14 @@ def main():
     data = args.data_dir or Path(
         QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
     )
+    with station_directory(data) as directory:
+        return run_desktop(app, args, directory, font_id)
+
+
+def run_desktop(app, args, data, font_id):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtGui import QFontInfo, QFontDatabase
+
     profile = resolve_profile(args, data)
     from .station_profile import load_startup_choices, save_startup_choices
 
@@ -288,6 +319,11 @@ def main():
                 accept_replay=args.accept_network_replay)
         except ValueError as exc:
             argument_parser().error(str(exc))
+    # Only Away telemetry offers the interactive reference playback dialog.
+    if args.flight_3d_smoke and profile.layout != "away":
+        from .station_profile import profile_for_layout
+
+        profile = profile_for_layout("away", profile)
     window = MainWindow(data, profile=profile, auto_place=not args.station_smoke, network_config=network_config)
     if preference_error:
         window.statusBar().showMessage(preference_error, 12000)
@@ -396,7 +432,7 @@ def main():
         c.reference = Trajectory.load(args.flight_3d_smoke)
         assert c.reference.motion is not None
         window.open_flight_3d()
-        dialog = window.flight_3d_dialog
+        dialog = window.away_flight_dialog
         dialog.timer.stop()
         burns = dialog.scene.burns
         deployments = dialog.scene.deployments

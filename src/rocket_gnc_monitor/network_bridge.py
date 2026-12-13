@@ -14,7 +14,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from .network import NetworkRuntime
 from .network.observation import observation_from_sample, observation_to_sample
-from .network.protocol import endpoint, mission_title
+from .network.protocol import STATIONS, endpoint, mission_title
 from .domain import finite
 from .pointer_link import AwayPointer, BasePointer
 from .station_messages import StationMessages
@@ -94,6 +94,7 @@ class StationNetworkBridge(QObject):
         self._set_display_source(self.source_selection)
         self._workers, self._hardware = {}, {}
         self._last_status = 0
+        self._pointer_busy = False
         self._mode = None
         self._restart_pending = False
         self._location_provenance = None
@@ -205,6 +206,31 @@ class StationNetworkBridge(QObject):
     def leave_mission(self):
         self.apply({**self.config, "mission_id": None, "mission_publisher": None, "mission_title": None,
                     "receive_source_mode": "live", "accept_replay": False, "simulation_streams": []})
+
+    @property
+    def mission_name(self):
+        if not self.runtime.mission_id:
+            return ""
+        return self.config.get("mission_title") or self.runtime.mission_id[:8]
+
+    def connected_computers(self):
+        """Count logical station/role pairs once across all reachable interfaces."""
+        runtime = self.runtime
+        connected = set()
+        if not runtime.mission_id:
+            return connected
+        if runtime.state == "LISTENING":
+            connected.add((runtime.station, runtime.role))
+        mode = self.config.get("receive_source_mode", runtime.source_mode)
+        for peer in self.peers:
+            if peer["state"] != "ONLINE" or not peer.get("synchronized") or peer.get("conflict"):
+                continue
+            info = peer.get("info") or {}
+            if (info.get("mission_id") == runtime.mission_id and info.get("vehicle_mode") == runtime.vehicle_mode
+                    and info.get("source_mode") == mode and info.get("station") in STATIONS
+                    and info.get("role") in {"telem", "video"}):
+                connected.add((info["station"], info["role"]))
+        return connected
 
     def published_missions(self):
         """Reachable live Base publishers, keyed independently of title or adapter."""
@@ -432,7 +458,9 @@ class StationNetworkBridge(QObject):
                 age = arrival_age + max(0, now - event["received_local_mono"]) * 1000
                 self._accept_remote(peer, payload, now, age,
                                     arrival=event["received_local_mono"], arrival_age=arrival_age)
-        if now - self._last_status >= .5:
+        busy = bool(self.away_pointer and c.pointer_remote and c.pointer_pending and not c.virtual_pointer)
+        if now - self._last_status >= .5 or busy != self._pointer_busy:
+            self._pointer_busy = busy
             self._last_status = now
             runtime.update_status(dict(
                 application=dict(state="running", source_mode=runtime.source_mode),
@@ -473,6 +501,10 @@ class StationNetworkBridge(QObject):
             if original and all(original.get(key) == location[key] for key in ("lat_deg", "lon_deg", "alt_m")):
                 location = copy.deepcopy(original)
         return dict(station=self.runtime.station, location=location)
+
+    def publish_local_location(self):
+        self._location_provenance = None
+        self.runtime.set_configuration(self.configuration_snapshot())
 
     def _restore_station_location(self):
         try:

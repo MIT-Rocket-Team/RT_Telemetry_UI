@@ -292,7 +292,7 @@ class BroadcastSession:
             if current_age > self.freshness:
                 missing.append("CURRENT TELEMETRY LINK STALE")
         if record and record.altitude is None:
-            missing.append("ALTITUDE DATUM UNQUALIFIED")
+            missing.append("ALTITUDE DATUM UNQUALIFIED" if record.datum == "unknown" else "ALTITUDE UNAVAILABLE")
         if record and record.vertical_speed is None:
             missing.append("VERTICAL SPEED UNQUALIFIED")
         if selection.inset == "orientation" and (pose is None or not pose.attitude_known):

@@ -36,6 +36,13 @@ LIGHT_COLORS = dict(
     red="#b43840",
 )
 
+RED_ACTION_STYLE = """
+QPushButton { background: #b62f35; color: white; border: 1px solid #e45d64; }
+QPushButton:hover { background: #cd3940; }
+QPushButton:pressed { background: #91242a; }
+QPushButton:disabled { background: #622e34; color: #bca2a5; border-color: #87424a; }
+"""
+
 STYLE = """
 QWidget { background: #0b111a; color: #e8eff7; font-family: 'Lucida Grande'; font-size: 13px; }
 QMainWindow { background: #0b111a; }
